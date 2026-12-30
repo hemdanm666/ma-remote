@@ -5,322 +5,266 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http: https: ws: wss:; img-src 'self' data: blob:; media-src 'self' blob:;" />
-  <title>MA Remote - التحكم عن بُعد</title>
+  <title>MA Remote — التحكم الفوري عن بُعد</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <!-- Top Header Bar -->
-    <header class="top-bar" id="dashboardHeader">
-      <div class="brand">
-        <img src="./assets/icon.png" alt="MA Remote" class="brand-logo-img" />
-        <div class="brand-text">
-          <h1>MA Remote</h1>
-          <span>التحكم عن بُعد · Windows / Android / iPhone</span>
+  <div class="ad-shell">
+    <!-- AnyDesk-style Top Tab Strip -->
+    <header class="ad-tabbar" id="dashboardHeader">
+      <div class="ad-tabs">
+        <div class="ad-brand-tab">
+          <img src="./assets/icon.png" alt="MA Remote" class="ad-logo" />
+          <span class="ad-brand-title">MA Remote</span>
         </div>
+
+        <button type="button" class="ad-tab active" id="tabHome">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+          <span>جلسة جديدة</span>
+        </button>
+
+        <button type="button" class="ad-tab session-tab hidden" id="tabSession">
+          <span class="tab-live-dot"></span>
+          <span class="mono" dir="ltr" id="tabSessionLabel">-</span>
+          <span class="tab-close" id="tabSessionClose" title="إنهاء الجلسة">✕</span>
+        </button>
       </div>
 
-      <div class="top-actions">
-        <div class="status-pill" id="serverStatusPill">
+      <div class="ad-tabbar-right">
+        <div class="ad-conn-pill" id="serverStatusPill">
           <span class="status-dot"></span>
-          <span id="serverStatusText">جارٍ الاتصال بالسيرفر...</span>
+          <span id="serverStatusText">جارٍ الاتصال...</span>
         </div>
 
-        <button class="btn-icon-label" id="btnOpenMobileModal" title="ربط الجوال Android / iPhone">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="6" y="2" width="12" height="20" rx="2.5"></rect>
-            <line x1="12" y1="18" x2="12.01" y2="18"></line>
-          </svg>
+        <button class="ad-top-btn" id="btnOpenMobileModal" title="ربط الجوال Android / iPhone">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2.5"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
           <span>الجوال</span>
         </button>
 
-        <button class="btn-icon-label" id="btnOpenSettings" title="إعدادات السيرفر والحفظ">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-          <span>إعدادات السيرفر</span>
+        <button class="ad-top-btn" id="btnOpenSettings" title="إعدادات السيرفر والحفظ">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span>الإعدادات</span>
         </button>
       </div>
     </header>
 
-    <!-- Dashboard View -->
-    <main class="dashboard" id="dashboardView">
-      <div class="hero-grid">
-        <!-- Local Device Card -->
-        <section class="glass-card local-card">
-          <div class="card-header">
-            <div class="card-icon cyan">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                <path d="M9 12l2 2 4-4"></path>
-              </svg>
-            </div>
-            <div>
-              <h2>جهازك المحلي</h2>
-              <p>شارك هذه البيانات مع الطرف الآخر للسماح له بالتحكم الآمن</p>
-            </div>
+    <!-- Main AnyDesk-style Workspace -->
+    <main class="ad-main" id="dashboardView">
+      <!-- Top Instant Address Bar -->
+      <section class="ad-connect-bar">
+        <form id="connectForm" class="ad-connect-form" autocomplete="off">
+          <div class="ad-addr-wrap">
+            <span class="ad-field-tag">الجهاز البعيد</span>
+            <input
+              type="text"
+              id="remoteIdInput"
+              class="ad-addr-input mono"
+              dir="ltr"
+              placeholder="أدخل معرّف ID مثال: 123 456 789"
+              inputmode="numeric"
+              maxlength="14"
+              required
+            />
           </div>
 
-          <div class="credential-box">
-            <label class="field-label">معرّف الجهاز (ID)</label>
-            <div class="credential-row">
-              <span class="credential-value mono" id="localIdDisplay" dir="ltr">--- --- ---</span>
-              <button class="icon-btn" id="btnCopyId" title="نسخ المعرّف">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="9" y="9" width="13" height="13" rx="2"></rect>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                </svg>
-              </button>
-            </div>
+          <div class="ad-pass-wrap">
+            <span class="ad-field-tag">كلمة المرور</span>
+            <input
+              type="password"
+              id="remotePasswordInput"
+              class="ad-pass-input mono"
+              dir="ltr"
+              placeholder="6 أرقام"
+              inputmode="numeric"
+              maxlength="6"
+              required
+            />
+            <button type="button" class="ad-eye-btn" id="btnToggleRemotePass" title="إظهار / إخفاء">👁</button>
           </div>
 
-          <div class="credential-box">
-            <label class="field-label">كلمة مرور الجلسة (6 أرقام)</label>
-            <div class="credential-row">
-              <span class="credential-value password mono" id="localPasswordDisplay" dir="ltr">••••••</span>
-              <div class="btn-group">
-                <button class="icon-btn" id="btnTogglePassword" title="إظهار / إخفاء">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                    <circle cx="12" cy="12" r="3"></circle>
-                  </svg>
-                </button>
-                <button class="icon-btn" id="btnCopyPassword" title="نسخ كلمة المرور">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  </svg>
-                </button>
-                <button class="icon-btn accent" id="btnRegeneratePassword" title="تجديد كلمة المرور">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M23 4v6h-6"></path>
-                    <path d="M1 20v-6h6"></path>
-                    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"></path>
-                    <path d="M20.49 15a9 9 0 0 1-14.85 3.36L1 14"></path>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
+          <select id="qualitySelect" class="ad-quality-select" title="جودة وسرعة البث">
+            <option value="auto" selected>تلقائي (متوازن)</option>
+            <option value="fast">أقصى سرعة (Turbo)</option>
+            <option value="hq">دقة عالية (HD)</option>
+          </select>
 
-          <div class="security-note">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-            <span>يتم التحقق من كلمة المرور عبر المصافحة المشفرة قبل بث الشاشة أو تفعيل أوامر التحكم.</span>
-          </div>
+          <button type="submit" class="ad-btn-connect" id="btnConnect">
+            <span class="btn-spinner hidden" id="connectSpinner"></span>
+            <span id="btnConnectText">اتصال</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+          </button>
+        </form>
 
-          <div class="folder-strip">
-            <div class="folder-info">
-              <span class="folder-label">مجلد حفظ الملفات المستلمة:</span>
-              <span class="folder-path" id="saveFolderDisplay" dir="ltr">Downloads</span>
-            </div>
-            <button class="btn-secondary-sm" id="btnSelectFolderDashboard">اختيار مجلد</button>
-          </div>
-        </section>
+        <div class="error-banner hidden" id="connectErrorBanner" role="alert">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+          <span id="connectErrorText"></span>
+        </div>
+      </section>
 
-        <!-- Remote Connect Card -->
-        <section class="glass-card connect-card">
-          <div class="card-header">
-            <div class="card-icon emerald">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="4" width="20" height="14" rx="2"></rect>
-                <path d="M8 21h8"></path>
-                <path d="M12 18v3"></path>
-                <path d="M10 11l2 2 4-4"></path>
-              </svg>
-            </div>
-            <div>
-              <h2>الاتصال بجهاز بعيد</h2>
-              <p>أدخل معرّف الجهاز وكلمة مرور الجلسة للبدء فوراً</p>
-            </div>
-          </div>
-
-          <form id="connectForm" autocomplete="off">
-            <div class="form-group">
-              <label for="remoteIdInput">ID الجهاز البعيد</label>
-              <input
-                type="text"
-                id="remoteIdInput"
-                class="text-input mono"
-                dir="ltr"
-                placeholder="مثال: 123 456 789"
-                inputmode="numeric"
-                maxlength="14"
-                required
-              />
-            </div>
-
-            <div class="form-group">
-              <label for="remotePasswordInput">كلمة مرور الجلسة (6 أرقام)</label>
-              <div class="input-with-action">
-                <input
-                  type="password"
-                  id="remotePasswordInput"
-                  class="text-input mono"
-                  dir="ltr"
-                  placeholder="••••••"
-                  inputmode="numeric"
-                  maxlength="6"
-                  required
-                />
-                <button type="button" class="input-action-btn" id="btnToggleRemotePass" title="إظهار / إخفاء">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                    <circle cx="12" cy="12" r="3"></circle>
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="error-banner hidden" id="connectErrorBanner" role="alert">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="12" y1="8" x2="12" y2="12"></line>
-                <line x1="12" y1="16" x2="12.01" y2="16"></line>
-              </svg>
-              <span id="connectErrorText"></span>
-            </div>
-
-            <button type="submit" class="btn-primary" id="btnConnect">
-              <span class="btn-spinner hidden" id="connectSpinner"></span>
-              <span id="btnConnectText">اتصال</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="19" y1="12" x2="5" y2="12"></line>
-                <polyline points="12 19 5 12 12 5"></polyline>
-              </svg>
-            </button>
-          </form>
-
-          <div class="recent-section hidden" id="recentSection">
-            <div class="recent-title">اتصالات سابقة:</div>
-            <div class="recent-chips" id="recentChips"></div>
-          </div>
-
-          <div class="capabilities-row">
-            <span class="cap-badge">WebRTC P2P</span>
-            <span class="cap-badge">DataChannel Chunks</span>
-            <span class="cap-badge">nut.js Native</span>
-            <span class="cap-badge">Low Latency</span>
-          </div>
-        </section>
-      </div>
-
-      <!-- Active Host Session Banner (shown on controlled PC) -->
-      <div class="host-active-banner hidden" id="hostActiveBanner">
+      <!-- Active Host Banner (when THIS computer is being controlled) -->
+      <div class="ad-host-banner hidden" id="hostActiveBanner">
         <div class="host-banner-info">
           <span class="pulse-ring"></span>
           <div>
-            <strong>جهازك قيد التحكم عن بُعد الآن</strong>
-            <span>متصل بالجهاز: <b class="mono" dir="ltr" id="hostPeerIdDisplay">-</b> · <span id="hostTransportBadge">WebRTC</span></span>
+            <strong>جهازك متصل وتحت التحكم الآن</strong>
+            <span>المتحكم: <b class="mono" dir="ltr" id="hostPeerIdDisplay">-</b> · <span id="hostTransportBadge">جارٍ الربط...</span></span>
           </div>
         </div>
         <div class="host-banner-actions">
-          <button class="btn-toolbar" id="btnHostToggleLock">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
-            </svg>
-            <span id="hostLockBtnText">قفل التحكم</span>
+          <button class="ad-tb-btn" id="btnHostToggleLock">
+            <span id="hostLockBtnText">🔓 قفل التحكم</span>
           </button>
-          <button class="btn-toolbar" id="btnHostSendFile">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="17 8 12 3 7 8"></polyline>
-              <line x1="12" y1="3" x2="12" y2="15"></line>
-            </svg>
-            <span>إرسال ملف</span>
-          </button>
-          <button class="btn-toolbar danger" id="btnHostEndSession">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-            <span>إنهاء الجلسة</span>
-          </button>
+          <button class="ad-tb-btn" id="btnHostSendFile">📎 إرسال ملف</button>
+          <button class="ad-tb-btn danger" id="btnHostEndSession">✕ إنهاء الجلسة</button>
         </div>
       </div>
 
-      <!-- Bottom Quick Status Footer -->
-      <footer class="dashboard-footer">
+      <!-- This Desk Split Strip (AnyDesk signature layout) -->
+      <section class="ad-desk-strip">
+        <div class="ad-desk-box">
+          <div class="ad-desk-head">
+            <span class="ad-desk-title">عنوان هذا الجهاز (This Desk)</span>
+            <span class="ad-perm-badge">ID دائم وفريد</span>
+          </div>
+          <div class="ad-id-row">
+            <span class="ad-big-id mono" id="localIdDisplay" dir="ltr">جارٍ التخصيص...</span>
+            <button class="ad-icon-action" id="btnCopyId" title="نسخ المعرّف">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+              <span>نسخ</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ad-desk-divider"></div>
+
+        <div class="ad-desk-box">
+          <div class="ad-desk-head">
+            <span class="ad-desk-title">كلمة مرور الجلسة (6 أرقام)</span>
+            <span class="ad-sec-badge">تتجدد مع كل تشغيل</span>
+          </div>
+          <div class="ad-id-row">
+            <span class="ad-big-pass mono" id="localPasswordDisplay" dir="ltr">••••••</span>
+            <div class="ad-mini-btns">
+              <button class="ad-mini-btn" id="btnTogglePassword" title="إظهار / إخفاء">👁</button>
+              <button class="ad-mini-btn" id="btnCopyPassword" title="نسخ">نسخ</button>
+              <button class="ad-mini-btn accent" id="btnRegeneratePassword" title="تجديد كلمة المرور">↻ تجديد</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ad-desk-divider"></div>
+
+        <div class="ad-desk-box compact">
+          <div class="ad-desk-head">
+            <span class="ad-desk-title">مجلد الحفظ والسيرفر</span>
+          </div>
+          <div class="ad-folder-row">
+            <span class="ad-folder-path" id="saveFolderDisplay" dir="ltr">Downloads</span>
+            <button class="ad-mini-btn" id="btnSelectFolderDashboard">تغيير</button>
+          </div>
+          <div class="ad-server-mini" id="serverHostLabel" dir="ltr">https://ma-remote.cloud.run</div>
+        </div>
+      </section>
+
+      <!-- AnyDesk-style Recent Sessions Tiles Grid -->
+      <section class="ad-sessions-section">
+        <div class="ad-section-head">
+          <h2>الجلسات الأخيرة</h2>
+          <span class="ad-section-hint">اضغط على أي جهاز لملء المعرّف والاتصال فوراً</span>
+        </div>
+
+        <div class="ad-tiles-grid" id="recentChips">
+          <div class="ad-empty-state" id="recentEmptyState">
+            <div class="empty-icon">🖥️</div>
+            <div>
+              <strong>لا توجد جلسات سابقة بعد</strong>
+              <p>أدخل معرّف الجهاز البعيد وكلمة المرور في الشريط العلوي للاتصال الفوري، وستظهر أجهزتك هنا كاختصارات سريعة مثل AnyDesk.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slim Status Footer -->
+      <footer class="ad-footer">
         <span id="nutStatusText">جاهز للتحكم بنظام التشغيل</span>
-        <span class="footer-sep">•</span>
-        <span>MA Remote v<span id="appVersionText">1.0.0</span></span>
+        <span class="sep">•</span>
+        <span>بث مزدوج: WebRTC P2P + Fast Relay التلقائي</span>
+        <span class="sep">•</span>
+        <span>MA Remote v<span id="appVersionText">1.1.0</span></span>
       </footer>
     </main>
 
-    <!-- Live Remote Control Session View (Controller) -->
-    <section class="session-view hidden" id="sessionView">
-      <div class="session-toolbar" id="sessionToolbar">
-        <div class="toolbar-info">
+    <!-- Live Remote Control Session View (AnyDesk-style Floating Toolbar + Dual Video/Relay Stage) -->
+    <section class="ad-session-view hidden" id="sessionView">
+      <!-- Slim Floating Collapsible Top Bar -->
+      <div class="ad-floating-bar" id="sessionToolbar">
+        <div class="fb-group fb-info">
           <span class="live-dot"></span>
-          <span class="session-peer mono" dir="ltr" id="sessionPeerId">-</span>
-          <span class="transport-badge" id="transportBadge">WebRTC P2P</span>
-          <span class="latency-badge mono" dir="ltr" id="latencyBadge">-- ms</span>
+          <span class="fb-peer mono" dir="ltr" id="sessionPeerId">-</span>
+          <span class="fb-pill transport" id="transportBadge">جارٍ الربط...</span>
+          <span class="fb-pill mono" dir="ltr" id="latencyBadge">-- ms</span>
+          <span class="fb-pill mono" dir="ltr" id="fpsBadge">-- fps</span>
         </div>
 
-        <div class="toolbar-buttons">
-          <button class="tb-btn" id="btnToggleLock" title="قفل / فتح التحكم بالماوس والكيبورد">
-            <svg id="lockIconUnlocked" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
-            </svg>
-            <svg id="lockIconLocked" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-            <span id="lockBtnLabel">قفل التحكم</span>
-          </button>
+        <div class="fb-divider"></div>
 
-          <button class="tb-btn" id="btnSendFile" title="إرسال ملف للجهاز البعيد">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="17 8 12 3 7 8"></polyline>
-              <line x1="12" y1="3" x2="12" y2="15"></line>
-            </svg>
-            <span>إرسال ملف</span>
-          </button>
+        <div class="fb-group fb-actions">
+          <select id="sessionQualitySelect" class="fb-select" title="جودة وسرعة البث">
+            <option value="auto" selected>تلقائي</option>
+            <option value="fast">سرعة قصوى</option>
+            <option value="hq">دقة HD</option>
+          </select>
 
-          <button class="tb-btn" id="btnSelectFolderSession" title="اختيار مجلد حفظ الملفات">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-            </svg>
-            <span>مجلد الحفظ</span>
+          <button class="fb-btn" id="btnQuickActions" title="اختصارات ويندوز السريعة">⚡ اختصارات</button>
+          <button class="fb-btn" id="btnToggleLock" title="قفل / فتح التحكم بالماوس والكيبورد">
+            <span id="lockBtnLabel">🔓 قفل</span>
           </button>
-
-          <button class="tb-btn" id="btnFullscreen" title="ملء الشاشة">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="15 3 21 3 21 9"></polyline>
-              <polyline points="9 21 3 21 3 15"></polyline>
-              <line x1="21" y1="3" x2="14" y2="10"></line>
-              <line x1="3" y1="21" x2="10" y2="14"></line>
-            </svg>
-            <span id="fullscreenLabel">ملء الشاشة</span>
+          <button class="fb-btn" id="btnSendFile" title="إرسال ملف للجهاز البعيد">📎 ملف</button>
+          <button class="fb-btn" id="btnSelectFolderSession" title="اختيار مجلد حفظ الملفات">📁 مجلد</button>
+          <button class="fb-btn" id="btnFullscreen" title="ملء الشاشة">
+            <span id="fullscreenLabel">⛶ ملء</span>
           </button>
-
-          <button class="tb-btn danger" id="btnEndSession" title="إنهاء الجلسة">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
-              <line x1="12" y1="2" x2="12" y2="12"></line>
-            </svg>
-            <span>إنهاء الجلسة</span>
-          </button>
+          <button class="fb-btn danger" id="btnEndSession" title="إنهاء الجلسة">✕ إنهاء</button>
         </div>
       </div>
 
+      <!-- Quick Windows Shortcuts Popover -->
+      <div class="quick-menu hidden" id="quickActionsMenu">
+        <button type="button" data-combo="alt-tab">Alt + Tab (تبديل النوافذ)</button>
+        <button type="button" data-combo="win-d">Win + D (سطح المكتب)</button>
+        <button type="button" data-combo="task-mgr">Ctrl + Shift + Esc (مدير المهام)</button>
+        <button type="button" data-combo="copy">Ctrl + C (نسخ)</button>
+        <button type="button" data-combo="paste">Ctrl + V (لصق)</button>
+        <button type="button" data-combo="win">زر Windows</button>
+        <button type="button" id="btnSendTextPrompt">⌨ إرسال نص مباشر</button>
+      </div>
+
+      <!-- Dual-Layer Live Stage (WebRTC Video + Instant Relay Canvas) -->
       <div class="video-stage" id="videoStage" tabindex="0">
         <video id="remoteVideo" autoplay playsinline></video>
-        <div class="video-waiting-overlay" id="videoWaitingOverlay">
-          <div class="spinner-lg"></div>
-          <p>جارٍ تهيئة البث المباشر عبر WebRTC...</p>
+        <canvas id="relayCanvas" class="hidden"></canvas>
+
+        <!-- Smart Step-by-Step Connection Overlay -->
+        <div class="connect-progress-overlay" id="videoWaitingOverlay">
+          <div class="cp-card">
+            <img src="./assets/icon.png" alt="MA" class="cp-logo" />
+            <div class="spinner-lg"></div>
+            <h3 id="connectStageTitle">جارٍ إنشاء الاتصال السريع...</h3>
+            <ul class="cp-steps">
+              <li class="done" id="stepAuth">✓ تم التحقق من كلمة المرور</li>
+              <li class="active" id="stepP2P">● جارٍ التفاوض عبر WebRTC P2P</li>
+              <li id="stepStream">○ انتظار أول إطار من الشاشة...</li>
+            </ul>
+            <p class="cp-note hidden" id="connectStageNote"></p>
+            <button type="button" class="ad-mini-btn accent hidden" id="btnForceRelay">التبديل الفوري للبث السريع (Relay)</button>
+          </div>
         </div>
+
         <div class="locked-overlay hidden" id="lockedOverlay">
           <span>🔒 التحكم بالماوس والكيبورد مقفل حالياً</span>
         </div>
         <div class="drop-overlay hidden" id="dropOverlay">
-          <span>أفلت الملف هنا لإرساله فوراً عبر DataChannel</span>
+          <span>أفلت الملف هنا لإرساله فوراً</span>
         </div>
       </div>
     </section>
@@ -344,34 +288,29 @@
           <h3>إعدادات السيرفر والحفظ</h3>
           <button class="icon-btn-xs" id="btnCloseSettings">✕</button>
         </div>
-
         <div class="modal-body">
           <div class="form-group">
-            <label for="serverUrlInput">عنوان سيرفر Socket.io الوسيط</label>
-            <input
-              type="url"
-              id="serverUrlInput"
-              class="text-input mono"
-              dir="ltr"
-              placeholder="http://localhost:3000"
-            />
-            <small class="hint">للاتصال عبر الشبكة المحلية استخدم IP الجهاز الذي يشغّل server.js، مثال: <code>http://192.168.1.10:3000</code></small>
+            <label for="serverUrlInput">عنوان سيرفر MA Remote</label>
+            <input type="url" id="serverUrlInput" class="text-input mono" dir="ltr" placeholder="https://ma-remote.cloud.run" />
+            <div style="display:flex;gap:8px;margin-top:6px;">
+              <button type="button" class="ad-mini-btn accent" id="btnUseCloudServer">السيرفر السحابي (ma-remote.cloud.run)</button>
+              <button type="button" class="ad-mini-btn" id="btnUseLocalUrl">سيرفر محلي (localhost:3000)</button>
+            </div>
           </div>
 
           <div class="local-server-box">
             <div>
-              <strong>سيرفر وسيط مدمج (اختياري)</strong>
-              <p id="localServerStatusText">يمكنك تشغيل سيرفر Signaling مباشرة من هنا أو عبر <code>node server.js</code></p>
+              <strong>سيرفر محلي مدمج (اختياري)</strong>
+              <p id="localServerStatusText">يمكنك تشغيل سيرفر محلي على نفس الشبكة أو عبر <code>node server.js</code></p>
             </div>
-            <button class="btn-secondary-sm" id="btnToggleLocalServer">تشغيل السيرفر</button>
+            <button class="ad-mini-btn" id="btnToggleLocalServer">تشغيل السيرفر</button>
           </div>
 
           <label class="checkbox-row">
             <input type="checkbox" id="autoSaveCheckbox" />
-            <span>حفظ الملفات المستلمة تلقائياً داخل مجلد الحفظ بدون فتح نافذة "حفظ باسم"</span>
+            <span>حفظ الملفات المستلمة تلقائياً داخل مجلد الحفظ بدون نافذة "حفظ باسم"</span>
           </label>
         </div>
-
         <div class="modal-footer">
           <span class="hint">🔒 ID جهازك دائم وفريد ولا يتكرر</span>
           <button class="btn-primary-sm" id="btnSaveSettings">حفظ وإعادة الاتصال</button>
@@ -379,50 +318,41 @@
       </div>
     </div>
 
-    <!-- Mobile (Android / iPhone) Modal -->
+    <!-- Mobile Modal -->
     <div class="modal-backdrop hidden" id="mobileModal">
       <div class="modal-card">
         <div class="modal-header">
-          <h3>تشغيل MA Remote على الجوال (Android / iPhone)</h3>
+          <h3>ربط الجوال (Android APK &amp; iPhone)</h3>
           <button class="icon-btn-xs" id="btnCloseMobileModal">✕</button>
         </div>
-
         <div class="modal-body">
           <div style="display:flex;align-items:center;gap:12px;">
             <img src="./assets/icon.png" alt="MA" style="width:52px;height:52px;border-radius:12px;" />
             <div>
-              <strong>نسخة الجوال الجاهزة للتثبيت (PWA)</strong>
-              <p class="hint">افتح أحد الروابط التالية من متصفح الجوال على نفس الشبكة (أو رابط سيرفرك الخارجي):</p>
+              <strong>التحكم من الجوال عبر الإنترنت أو الشبكة المحلية</strong>
+              <p class="hint">افتح الموقع الرسمي المختصر من جوالك لتحميل ملف <strong>APK</strong> أو التثبيت على الآيفون:</p>
             </div>
           </div>
-
           <div id="mobileUrlsList" style="display:flex;flex-direction:column;gap:8px;"></div>
-
           <div class="mobile-guide">
-            <strong>طريقة التثبيت بأيقونة MA على الجوال:</strong><br />
-            • <strong>Android (Chrome):</strong> افتح الرابط ← اضغط <strong>تثبيت التطبيق / Add to Home Screen</strong>.<br />
-            • <strong>iPhone (Safari):</strong> افتح الرابط ← اضغط زر المشاركة (Share) ← <strong>إضافة إلى الشاشة الرئيسية</strong>.
+            • <strong>Android:</strong> حمّل <code>https://ma-remote.cloud.run/apk</code> وثبّته مباشرة.<br />
+            • <strong>iPhone (Safari):</strong> افتح <code>https://ma-remote.cloud.run/ios</code> ← زر المشاركة ← إضافة للشاشة الرئيسية.
           </div>
-
           <div class="local-server-box">
             <div>
-              <strong>حالة السيرفر للجوال</strong>
-              <p id="mobileServerHint">يجب أن يكون السيرفر المدمج أو <code>node server.js</code> قيد التشغيل.</p>
+              <strong>سيرفر محلي إضافي</strong>
+              <p id="mobileServerHint">السيرفر السحابي يعمل 24/7 ولا تحتاج لتشغيل سيرفر محلي إلا للشبكة المغلقة.</p>
             </div>
-            <button class="btn-secondary-sm" id="btnMobileStartServer">تشغيل السيرفر</button>
+            <button class="ad-mini-btn" id="btnMobileStartServer">تشغيل محلي</button>
           </div>
         </div>
-
         <div class="modal-footer" style="justify-content:flex-end;">
           <button class="btn-primary-sm" id="btnDoneMobileModal">إغلاق</button>
         </div>
       </div>
     </div>
 
-    <!-- Toast Container -->
     <div class="toast-container" id="toastContainer"></div>
-
-    <!-- Hidden File Input -->
     <input type="file" id="hiddenFileInput" class="hidden" multiple />
   </div>
 

@@ -257,7 +257,9 @@ function createSignalingServer(options = {}) {
       origin: '*',
       methods: ['GET', 'POST']
     },
-    maxHttpBufferSize: 2 * 1024 * 1024,
+    maxHttpBufferSize: 3 * 1024 * 1024,
+    perMessageDeflate: false,
+    httpCompression: false,
     pingInterval: 10000,
     pingTimeout: 20000
   });
@@ -536,7 +538,8 @@ function createSignalingServer(options = {}) {
         sessionId,
         sessionToken,
         fromId: controllerId,
-        fromPlatform: controllerDevice.platform
+        fromPlatform: controllerDevice.platform,
+        quality: payload.quality || 'auto'
       });
 
       const okRes = {
@@ -550,34 +553,31 @@ function createSignalingServer(options = {}) {
       if (typeof ack === 'function') ack(okRes);
     });
 
-    // WebRTC Signaling (strictly gated by authorized session token)
-    socket.on('webrtc-offer', (payload = {}) => {
-      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
-      if (!session) return;
-      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
-      io.to(peerSocketId).emit('webrtc-offer', {
-        sessionId: session.sessionId,
-        sdp: payload.sdp
+    // WebRTC Signaling + Stream Negotiation (strictly gated by authorized session token)
+    for (const evt of ['webrtc-offer', 'webrtc-answer', 'ice-candidate', 'host-ready', 'stream-mode', 'stream-quality', 'stream-error', 'request-relay']) {
+      socket.on(evt, (payload = {}) => {
+        const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+        if (!session) return;
+        const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+        const out = { ...payload };
+        delete out.sessionToken;
+        io.to(peerSocketId).emit(evt, out);
       });
-    });
+    }
 
-    socket.on('webrtc-answer', (payload = {}) => {
+    // Ultra-fast volatile binary screen frame relay (never queues stale frames!)
+    socket.on('screen-frame', (payload = {}) => {
       const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
-      if (!session) return;
-      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
-      io.to(peerSocketId).emit('webrtc-answer', {
+      if (!session || socket.id !== session.hostSocketId) return;
+      const ctrlSocket = io.sockets.sockets.get(session.controllerSocketId);
+      if (!ctrlSocket) return;
+      ctrlSocket.volatile.emit('screen-frame', {
         sessionId: session.sessionId,
-        sdp: payload.sdp
-      });
-    });
-
-    socket.on('ice-candidate', (payload = {}) => {
-      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
-      if (!session) return;
-      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
-      io.to(peerSocketId).emit('ice-candidate', {
-        sessionId: session.sessionId,
-        candidate: payload.candidate
+        mime: payload.mime || 'image/jpeg',
+        w: payload.w,
+        h: payload.h,
+        frame: payload.frame,
+        ts: payload.ts
       });
     });
 

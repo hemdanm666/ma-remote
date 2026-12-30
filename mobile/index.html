@@ -138,8 +138,9 @@
         <div class="s-peer">
           <span class="live-dot"></span>
           <span class="mono" dir="ltr" id="sessionPeerId">-</span>
-          <span class="s-pill" id="transportPill">WebRTC</span>
+          <span class="s-pill" id="transportPill">ربط...</span>
           <span class="s-pill green mono" dir="ltr" id="latencyPill">--ms</span>
+          <span class="s-pill mono" dir="ltr" id="fpsPill">--fps</span>
         </div>
         <div class="s-actions">
           <button class="s-btn" id="btnToggleLock" title="قفل/فتح التحكم">🔓</button>
@@ -152,10 +153,18 @@
       <div class="s-stage" id="touchStage">
         <div class="video-zoom-wrap" id="videoZoomWrap">
           <video id="remoteVideo" autoplay playsinline muted></video>
+          <canvas id="relayCanvas" class="hidden"></canvas>
         </div>
         <div class="s-waiting" id="videoWaiting">
+          <img src="./icons/icon-192.png" alt="MA" style="width:48px;height:48px;border-radius:12px;" />
           <div class="spinner"></div>
-          <span>جارٍ بث شاشة الجهاز البعيد...</span>
+          <span id="waitingTitle">جارٍ الاتصال السريع بالجهاز البعيد...</span>
+          <div class="m-steps">
+            <div class="done">✓ تم التحقق من كلمة المرور</div>
+            <div id="mStepP2P" class="active">● جارٍ محاولة WebRTC P2P</div>
+            <div id="mStepStream">○ انتظار أول إطار من الشاشة...</div>
+          </div>
+          <button type="button" class="chip-btn accent hidden" id="btnForceRelay">التبديل الفوري للبث السريع</button>
         </div>
         <div class="s-lock-banner hidden" id="lockBanner">🔒 التحكم بالماوس والكيبورد مقفل</div>
       </div>

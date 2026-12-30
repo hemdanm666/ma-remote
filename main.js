@@ -82,7 +82,7 @@ function loadConfig() {
     installId: generateInstallId(),
     deviceId: null, // Always allocated uniquely & permanently by signaling server
     deviceSecret: null, // Cryptographic secret protecting ownership of deviceId
-    serverUrl: 'http://localhost:3000',
+    serverUrl: 'https://ma-remote.cloud.run',
     saveFolder: app.getPath('downloads'),
     autoSaveToFolder: false
   };

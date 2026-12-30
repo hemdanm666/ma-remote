@@ -132,12 +132,24 @@ html, body {
 }
 
 .btn-connect {
-  width: 100%; height: 50px; border: none; border-radius: 13px;
-  background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
-  color: #fff; font-size: 16px; font-weight: 700; cursor: pointer;
-  margin-top: 4px; box-shadow: 0 10px 24px rgba(56, 189, 248, 0.25);
+  width: 100%; height: 50px; border: none; border-radius: 12px;
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  color: #fff; font-size: 16px; font-weight: 800; cursor: pointer;
+  margin-top: 4px; box-shadow: 0 8px 22px rgba(239, 68, 68, 0.3);
 }
 .btn-connect:disabled { opacity: 0.6; }
+#relayCanvas {
+  max-width: 100%; max-height: 100%;
+  width: 100%; height: 100%; object-fit: contain;
+}
+.m-steps {
+  display: flex; flex-direction: column; gap: 4px;
+  font-size: 12px; color: var(--muted); text-align: right;
+  background: rgba(16, 23, 39, 0.85); padding: 10px 14px; border-radius: 12px;
+  border: 1px solid var(--border);
+}
+.m-steps .done { color: #6ee7b7; }
+.m-steps .active { color: var(--cyan); font-weight: 700; }
 
 .recent-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .recent-chip {
