@@ -13,6 +13,7 @@ const {
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 
 // Lazy-load @nut-tree-fork/nut-js so app still launches cleanly on headless/unsupported systems
@@ -54,9 +55,8 @@ function getConfigPath() {
   return path.join(app.getPath('userData'), 'ma-remote-config.json');
 }
 
-function generateDeviceId() {
-  // 9-digit readable ID formatted cleanly in renderer as XXX XXX XXX
-  return String(crypto.randomInt(100000000, 1000000000));
+function generateInstallId() {
+  return crypto.randomUUID();
 }
 
 function generateSessionPassword() {
@@ -64,9 +64,24 @@ function generateSessionPassword() {
   return String(crypto.randomInt(100000, 1000000));
 }
 
+function getLocalLanUrls(port) {
+  const urls = [];
+  const ifaces = os.networkInterfaces();
+  for (const name of Object.keys(ifaces)) {
+    for (const info of ifaces[name] || []) {
+      if (info && info.family === 'IPv4' && !info.internal) {
+        urls.push(`http://${info.address}:${port}`);
+      }
+    }
+  }
+  return urls;
+}
+
 function loadConfig() {
   const defaults = {
-    deviceId: generateDeviceId(),
+    installId: generateInstallId(),
+    deviceId: null, // Always allocated uniquely & permanently by signaling server
+    deviceSecret: null, // Cryptographic secret protecting ownership of deviceId
     serverUrl: 'http://localhost:3000',
     saveFolder: app.getPath('downloads'),
     autoSaveToFolder: false
@@ -75,10 +90,16 @@ function loadConfig() {
     const cfgPath = getConfigPath();
     if (fs.existsSync(cfgPath)) {
       const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-      return {
+      const cfg = {
+        installId: typeof parsed.installId === 'string' && parsed.installId.length >= 12
+          ? parsed.installId
+          : defaults.installId,
         deviceId: /^[A-Za-z0-9]{6,12}$/.test(String(parsed.deviceId || ''))
           ? String(parsed.deviceId)
-          : defaults.deviceId,
+          : null,
+        deviceSecret: typeof parsed.deviceSecret === 'string' && parsed.deviceSecret.length >= 32
+          ? parsed.deviceSecret
+          : null,
         serverUrl: typeof parsed.serverUrl === 'string' && parsed.serverUrl.trim()
           ? parsed.serverUrl.trim()
           : defaults.serverUrl,
@@ -87,6 +108,8 @@ function loadConfig() {
           : defaults.saveFolder,
         autoSaveToFolder: Boolean(parsed.autoSaveToFolder)
       };
+      if (!parsed.installId) saveConfig({ installId: cfg.installId });
+      return cfg;
     }
   } catch (err) {
     console.warn('[MA Remote] Failed to load config:', err.message);
@@ -367,7 +390,9 @@ function registerIpcHandlers() {
     const cfg = loadConfig();
     preferredSaveFolder = cfg.saveFolder;
     return {
+      installId: cfg.installId,
       deviceId: cfg.deviceId,
+      deviceSecret: cfg.deviceSecret,
       password: generateSessionPassword(),
       serverUrl: cfg.serverUrl,
       saveFolder: cfg.saveFolder,
@@ -377,18 +402,28 @@ function registerIpcHandlers() {
       nutError: nutLoadError,
       localServerRunning: Boolean(localServerInstance),
       localServerPort,
+      lanUrls: getLocalLanUrls(localServerPort),
       version: app.getVersion()
     };
   });
 
-  ipcMain.handle('regenerate-password', () => {
-    return generateSessionPassword();
+  ipcMain.handle('save-device-identity', (_, payload = {}) => {
+    const updates = {};
+    if (typeof payload.deviceId === 'string' && /^[A-Za-z0-9]{6,12}$/.test(payload.deviceId)) {
+      updates.deviceId = payload.deviceId;
+    }
+    if (typeof payload.deviceSecret === 'string' && payload.deviceSecret.length >= 32) {
+      updates.deviceSecret = payload.deviceSecret;
+    }
+    return saveConfig(updates);
   });
 
-  ipcMain.handle('reset-device-id', () => {
-    const newId = generateDeviceId();
-    saveConfig({ deviceId: newId });
-    return newId;
+  ipcMain.handle('get-lan-urls', () => {
+    return getLocalLanUrls(localServerPort);
+  });
+
+  ipcMain.handle('regenerate-password', () => {
+    return generateSessionPassword();
   });
 
   ipcMain.handle('save-settings', (_, settings = {}) => {
@@ -597,11 +632,21 @@ function registerIpcHandlers() {
     }
     const targetPort = Number(port) || 3000;
     try {
-      const srv = createSignalingServer({ port: targetPort, host: '0.0.0.0' });
+      const srv = createSignalingServer({
+        port: targetPort,
+        host: '0.0.0.0',
+        dataDir: path.join(app.getPath('userData'), 'server-data')
+      });
       const info = await srv.start();
       localServerInstance = srv;
       localServerPort = info.port;
-      return { ok: true, running: true, port: info.port, url: `http://localhost:${info.port}` };
+      return {
+        ok: true,
+        running: true,
+        port: info.port,
+        url: `http://localhost:${info.port}`,
+        lanUrls: getLocalLanUrls(info.port)
+      };
     } catch (err) {
       return { ok: false, running: false, error: err.message };
     }

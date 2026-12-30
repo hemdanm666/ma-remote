@@ -4,8 +4,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('maRemote', {
   getInitInfo: () => ipcRenderer.invoke('get-init-info'),
+  saveDeviceIdentity: (identity) => ipcRenderer.invoke('save-device-identity', identity),
+  getLanUrls: () => ipcRenderer.invoke('get-lan-urls'),
   regeneratePassword: () => ipcRenderer.invoke('regenerate-password'),
-  resetDeviceId: () => ipcRenderer.invoke('reset-device-id'),
   saveSettings: (settings) => ipcRenderer.invoke('save-settings', settings),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   toggleFullscreen: () => ipcRenderer.invoke('toggle-fullscreen'),

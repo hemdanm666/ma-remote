@@ -77,20 +77,40 @@ html, body {
   gap: 12px;
 }
 
-.brand-logo {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, rgba(56, 189, 248, 0.25), rgba(37, 99, 235, 0.35));
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: var(--cyan);
+.brand-logo-img {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  object-fit: cover;
+  box-shadow: 0 6px 18px rgba(56, 189, 248, 0.25);
 }
 
-.brand-logo svg {
-  width: 22px;
-  height: 22px;
+.mobile-url-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(7, 11, 20, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+
+.mobile-url-item code {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  color: var(--cyan);
+  user-select: text;
+}
+
+.mobile-guide {
+  font-size: 12.2px;
+  color: var(--text-secondary);
+  line-height: 1.65;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(168, 85, 247, 0.08);
+  border: 1px solid rgba(168, 85, 247, 0.28);
 }
 
 .brand-text h1 {

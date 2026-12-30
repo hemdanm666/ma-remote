@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070b14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MA Remote" />
+  <link rel="manifest" href="/mobile/manifest.json" />
+  <link rel="icon" type="image/png" href="/mobile/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/mobile/icons/apple-touch-icon.png" />
+  <title>MA Remote - الجوال</title>
+  <link rel="stylesheet" href="/mobile/styles.css" />
+</head>
+<body>
+  <div class="mobile-shell">
+    <!-- Header -->
+    <header class="m-header">
+      <div class="m-brand">
+        <img src="/mobile/icons/icon-192.png" alt="MA Remote" class="m-logo" />
+        <div>
+          <h1>MA Remote</h1>
+          <span>تحكم فوري من الجوال</span>
+        </div>
+      </div>
+      <div class="m-status" id="statusBadge">
+        <span class="dot"></span>
+        <span id="statusText">جارٍ الاتصال...</span>
+      </div>
+    </header>
+
+    <!-- Main Mobile Dashboard -->
+    <main class="m-main" id="dashboardView">
+      <!-- Install App Banner -->
+      <div class="install-banner hidden" id="installBanner">
+        <img src="/mobile/icons/icon-192.png" alt="MA" class="install-icon" />
+        <div class="install-text">
+          <strong>تثبيت MA Remote على جوالك</strong>
+          <span id="installHintText">أضف التطبيق للشاشة الرئيسية بأيقونته الكاملة</span>
+        </div>
+        <button class="btn-install" id="btnInstallApp">تثبيت</button>
+      </div>
+
+      <!-- Connect to PC Card -->
+      <section class="m-card">
+        <div class="m-card-title">
+          <h2>الاتصال بجهاز كمبيوتر</h2>
+          <span class="badge-chip">تحكم كامل + ملفات</span>
+        </div>
+
+        <form id="connectForm" autocomplete="off">
+          <div class="m-field">
+            <label for="remoteIdInput">ID الجهاز البعيد</label>
+            <input
+              type="text"
+              id="remoteIdInput"
+              class="m-input mono"
+              dir="ltr"
+              inputmode="numeric"
+              placeholder="123 456 789"
+              maxlength="14"
+              required
+            />
+          </div>
+
+          <div class="m-field">
+            <label for="remotePasswordInput">كلمة مرور الجلسة (6 أرقام)</label>
+            <div class="pass-wrap">
+              <input
+                type="password"
+                id="remotePasswordInput"
+                class="m-input mono"
+                dir="ltr"
+                inputmode="numeric"
+                placeholder="••••••"
+                maxlength="6"
+                required
+              />
+              <button type="button" class="eye-btn" id="btnToggleRemotePass" aria-label="إظهار">👁</button>
+            </div>
+          </div>
+
+          <div class="m-error hidden" id="connectError" role="alert"></div>
+
+          <button type="submit" class="btn-connect" id="btnConnect">
+            <span id="btnConnectText">اتصال الآن</span>
+          </button>
+        </form>
+
+        <div class="recent-row hidden" id="recentRow"></div>
+      </section>
+
+      <!-- This Mobile Device Unique ID Card -->
+      <section class="m-card">
+        <div class="m-card-title">
+          <h2>عنوان جوالك الفريد</h2>
+          <span class="badge-chip permanent">خاص بك فقط</span>
+        </div>
+
+        <div class="id-box">
+          <span class="id-label">معرّف الجهاز الدائم (ID)</span>
+          <div class="id-val-row">
+            <span class="id-val mono" id="localIdText" dir="ltr">جارٍ التخصيص...</span>
+            <button type="button" class="chip-btn" id="btnCopyId">نسخ</button>
+          </div>
+        </div>
+
+        <div class="id-box">
+          <span class="id-label">كلمة مرور الجلسة (6 أرقام)</span>
+          <div class="id-val-row">
+            <span class="id-val pass mono" id="localPassText" dir="ltr">••••••</span>
+            <div class="chip-actions">
+              <button type="button" class="chip-btn" id="btnCopyPass">نسخ</button>
+              <button type="button" class="chip-btn accent" id="btnRegenPass">تجديد</button>
+            </div>
+          </div>
+        </div>
+
+        <p class="m-note">
+          🔒 يُخصَّص لكل تثبيت عنوان <strong>ID دائم وفريد</strong> من السيرفر ومحمِي بمفتاح تشفير خاص بجهازك ولا يتكرر مع أي مستخدم آخر.
+        </p>
+
+        <p class="m-note hidden" id="iosShareNote">
+          📱 ملاحظة لنظام iPhone/Android: يمكنك التحكم الكامل بأجهزة Windows وإرسال واستقبال الملفات مباشرة من الجوال. مشاركة شاشة الجوال متاحة في المتصفحات الداعمة.
+        </p>
+      </section>
+
+      <div class="m-server-row">
+        <button type="button" class="link-muted" id="btnOpenServerModal">تغيير عنوان السيرفر</button>
+      </div>
+    </main>
+
+    <!-- Fullscreen Touch Remote Session View -->
+    <section class="m-session hidden" id="sessionView">
+      <div class="s-topbar">
+        <div class="s-peer">
+          <span class="live-dot"></span>
+          <span class="mono" dir="ltr" id="sessionPeerId">-</span>
+          <span class="s-pill" id="transportPill">WebRTC</span>
+          <span class="s-pill green mono" dir="ltr" id="latencyPill">--ms</span>
+        </div>
+        <div class="s-actions">
+          <button class="s-btn" id="btnToggleLock" title="قفل/فتح التحكم">🔓</button>
+          <button class="s-btn" id="btnSendFile" title="إرسال ملف">📎</button>
+          <button class="s-btn" id="btnFullscreen" title="ملء الشاشة">⛶</button>
+          <button class="s-btn danger" id="btnEndSession" title="إنهاء الجلسة">✕</button>
+        </div>
+      </div>
+
+      <div class="s-stage" id="touchStage">
+        <div class="video-zoom-wrap" id="videoZoomWrap">
+          <video id="remoteVideo" autoplay playsinline muted></video>
+        </div>
+        <div class="s-waiting" id="videoWaiting">
+          <div class="spinner"></div>
+          <span>جارٍ بث شاشة الجهاز البعيد...</span>
+        </div>
+        <div class="s-lock-banner hidden" id="lockBanner">🔒 التحكم بالماوس والكيبورد مقفل</div>
+      </div>
+
+      <!-- Virtual Keyboard Input Drawer -->
+      <div class="kbd-drawer hidden" id="kbdDrawer">
+        <input type="text" id="kbdInput" class="kbd-input" placeholder="اكتب نصاً لإرساله إلى الكمبيوتر..." autocomplete="off" />
+        <button type="button" class="kbd-send" id="btnSendText">إرسال</button>
+        <button type="button" class="kbd-close" id="btnCloseKbd">✕</button>
+      </div>
+
+      <!-- Touch Controls Bottom Dock -->
+      <div class="s-dock">
+        <button class="dock-btn" id="btnModeKeyboard"><span>⌨</span><small>كيبورد</small></button>
+        <button class="dock-btn" id="btnRightClick"><span>🖱</span><small>يمين</small></button>
+        <button class="dock-btn" data-key="Enter"><span>↵</span><small>Enter</small></button>
+        <button class="dock-btn" data-key="Backspace"><span>⌫</span><small>حذف</small></button>
+        <button class="dock-btn" data-key="Escape"><span>Esc</span><small>رجوع</small></button>
+        <button class="dock-btn" id="btnZoomOut"><span>−</span><small>تصغير</small></button>
+        <button class="dock-btn" id="btnZoomIn"><span>+</span><small>تكبير</small></button>
+        <button class="dock-btn" id="btnZoomReset"><span>1:1</span><small>إعادة</small></button>
+      </div>
+    </section>
+
+    <!-- File Transfer Floating Card -->
+    <div class="m-transfers hidden" id="transferCard">
+      <div class="tr-head">
+        <strong>نقل الملفات</strong>
+        <button type="button" id="btnCloseTransfers">✕</button>
+      </div>
+      <div class="tr-list" id="transferList"></div>
+    </div>
+
+    <!-- Server Modal -->
+    <div class="m-modal hidden" id="serverModal">
+      <div class="m-modal-card">
+        <h3>عنوان سيرفر MA Remote</h3>
+        <input type="url" id="serverUrlInput" class="m-input mono" dir="ltr" placeholder="http://192.168.1.10:3000" />
+        <div class="m-modal-btns">
+          <button type="button" class="chip-btn" id="btnCloseServerModal">إلغاء</button>
+          <button type="button" class="chip-btn accent" id="btnSaveServerUrl">حفظ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toasts & File Input -->
+    <div class="m-toasts" id="toastBox"></div>
+    <input type="file" id="fileInput" class="hidden" multiple />
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/mobile/app.js"></script>
+</body>
+</html>

@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "server": "node server.js",
-    "check": "node --check server.js && node --check main.js && node --check preload.js && node --check renderer.js",
+    "check": "node --check server.js && node --check main.js && node --check preload.js && node --check renderer.js && node --check mobile/app.js && node --check mobile/sw.js",
     "build": "electron-builder --win",
     "build:nsis": "electron-builder --win nsis",
     "build:portable": "electron-builder --win portable"
@@ -37,6 +37,7 @@
       "index.html",
       "styles.css",
       "server.js",
+      "mobile/**/*",
       "assets/**/*",
       "package.json"
     ],

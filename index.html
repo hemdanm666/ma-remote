@@ -13,19 +13,10 @@
     <!-- Top Header Bar -->
     <header class="top-bar" id="dashboardHeader">
       <div class="brand">
-        <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="20" height="14" rx="2.5"></rect>
-            <path d="M8 21h8"></path>
-            <path d="M12 17v4"></path>
-            <path d="M7 9h6"></path>
-            <path d="M11 7l2 2-2 2"></path>
-            <path d="M17 12h-6"></path>
-          </svg>
-        </div>
+        <img src="./assets/icon.png" alt="MA Remote" class="brand-logo-img" />
         <div class="brand-text">
           <h1>MA Remote</h1>
-          <span>التحكم عن بُعد فائق السرعة</span>
+          <span>التحكم عن بُعد · Windows / Android / iPhone</span>
         </div>
       </div>
 
@@ -34,6 +25,14 @@
           <span class="status-dot"></span>
           <span id="serverStatusText">جارٍ الاتصال بالسيرفر...</span>
         </div>
+
+        <button class="btn-icon-label" id="btnOpenMobileModal" title="ربط الجوال Android / iPhone">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="6" y="2" width="12" height="20" rx="2.5"></rect>
+            <line x1="12" y1="18" x2="12.01" y2="18"></line>
+          </svg>
+          <span>الجوال</span>
+        </button>
 
         <button class="btn-icon-label" id="btnOpenSettings" title="إعدادات السيرفر والحفظ">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -374,8 +373,48 @@
         </div>
 
         <div class="modal-footer">
-          <button class="btn-secondary-sm" id="btnResetDeviceId">توليد ID جديد</button>
+          <span class="hint">🔒 ID جهازك دائم وفريد ولا يتكرر</span>
           <button class="btn-primary-sm" id="btnSaveSettings">حفظ وإعادة الاتصال</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile (Android / iPhone) Modal -->
+    <div class="modal-backdrop hidden" id="mobileModal">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3>تشغيل MA Remote على الجوال (Android / iPhone)</h3>
+          <button class="icon-btn-xs" id="btnCloseMobileModal">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <img src="./assets/icon.png" alt="MA" style="width:52px;height:52px;border-radius:12px;" />
+            <div>
+              <strong>نسخة الجوال الجاهزة للتثبيت (PWA)</strong>
+              <p class="hint">افتح أحد الروابط التالية من متصفح الجوال على نفس الشبكة (أو رابط سيرفرك الخارجي):</p>
+            </div>
+          </div>
+
+          <div id="mobileUrlsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+          <div class="mobile-guide">
+            <strong>طريقة التثبيت بأيقونة MA على الجوال:</strong><br />
+            • <strong>Android (Chrome):</strong> افتح الرابط ← اضغط <strong>تثبيت التطبيق / Add to Home Screen</strong>.<br />
+            • <strong>iPhone (Safari):</strong> افتح الرابط ← اضغط زر المشاركة (Share) ← <strong>إضافة إلى الشاشة الرئيسية</strong>.
+          </div>
+
+          <div class="local-server-box">
+            <div>
+              <strong>حالة السيرفر للجوال</strong>
+              <p id="mobileServerHint">يجب أن يكون السيرفر المدمج أو <code>node server.js</code> قيد التشغيل.</p>
+            </div>
+            <button class="btn-secondary-sm" id="btnMobileStartServer">تشغيل السيرفر</button>
+          </div>
+        </div>
+
+        <div class="modal-footer" style="justify-content:flex-end;">
+          <button class="btn-primary-sm" id="btnDoneMobileModal">إغلاق</button>
         </div>
       </div>
     </div>

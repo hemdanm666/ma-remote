@@ -1,0 +1,7 @@
+{
+  "appId": "com.maremote.mobile",
+  "appName": "MA Remote",
+  "webDir": "mobile",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#070b14"
+}

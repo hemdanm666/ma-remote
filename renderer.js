@@ -15,7 +15,9 @@
 
   // ===== State =====
   const state = {
-    deviceId: '',
+    installId: '',
+    deviceId: null,
+    deviceSecret: null,
     password: '',
     passwordVisible: false,
     serverUrl: 'http://localhost:3000',
@@ -23,6 +25,7 @@
     autoSaveToFolder: false,
     localServerRunning: false,
     localServerPort: 3000,
+    lanUrls: [],
     nutAvailable: true,
     nutError: null,
     version: '1.0.0',
@@ -129,8 +132,15 @@
     localServerStatusText: $('localServerStatusText'),
     btnToggleLocalServer: $('btnToggleLocalServer'),
     autoSaveCheckbox: $('autoSaveCheckbox'),
-    btnResetDeviceId: $('btnResetDeviceId'),
     btnSaveSettings: $('btnSaveSettings'),
+
+    btnOpenMobileModal: $('btnOpenMobileModal'),
+    mobileModal: $('mobileModal'),
+    btnCloseMobileModal: $('btnCloseMobileModal'),
+    btnDoneMobileModal: $('btnDoneMobileModal'),
+    mobileUrlsList: $('mobileUrlsList'),
+    mobileServerHint: $('mobileServerHint'),
+    btnMobileStartServer: $('btnMobileStartServer'),
 
     toastContainer: $('toastContainer'),
     hiddenFileInput: $('hiddenFileInput')
@@ -190,7 +200,7 @@
   }
 
   function renderLocalCredentials() {
-    el.localIdDisplay.textContent = formatDeviceId(state.deviceId);
+    el.localIdDisplay.textContent = state.deviceId ? formatDeviceId(state.deviceId) : 'جارٍ التخصيص...';
     el.localPasswordDisplay.textContent = state.passwordVisible
       ? `${state.password.slice(0, 3)} ${state.password.slice(3, 6)}`
       : '••••••';
@@ -202,10 +212,40 @@
     if (state.localServerRunning) {
       el.btnToggleLocalServer.textContent = 'إيقاف السيرفر';
       el.localServerStatusText.textContent = `السيرفر المدمج يعمل حالياً على المنفذ ${state.localServerPort}`;
+      el.btnMobileStartServer.textContent = 'إيقاف السيرفر';
+      el.mobileServerHint.textContent = `السيرفر المدمج يعمل الآن على المنفذ ${state.localServerPort} وجاهز للجوال.`;
     } else {
       el.btnToggleLocalServer.textContent = 'تشغيل السيرفر';
       el.localServerStatusText.innerHTML = 'يمكنك تشغيل سيرفر Signaling مباشرة من هنا أو عبر <code>node server.js</code>';
+      el.btnMobileStartServer.textContent = 'تشغيل السيرفر';
+      el.mobileServerHint.innerHTML = 'اضغط تشغيل السيرفر لتمكين الجوال من الدخول فوراً (أو شغّل <code>node server.js</code>).';
     }
+  }
+
+  async function renderMobileUrls() {
+    const lanUrls = await window.maRemote.getLanUrls();
+    state.lanUrls = lanUrls;
+    const urls = [...new Set([...lanUrls, state.serverUrl])].filter(Boolean);
+    el.mobileUrlsList.innerHTML = '';
+    if (urls.length === 0) {
+      el.mobileUrlsList.innerHTML = '<div class="hint">لم يتم العثور على عنوان شبكة محلية.</div>';
+      return;
+    }
+    urls.forEach((url) => {
+      const row = document.createElement('div');
+      row.className = 'mobile-url-item';
+      row.innerHTML = `<code dir="ltr">${escapeHtml(url)}</code>`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-secondary-sm';
+      btn.textContent = 'نسخ';
+      btn.addEventListener('click', async () => {
+        await window.maRemote.copyText(url);
+        showToast('تم نسخ رابط الجوال.', 'success', 2000);
+      });
+      row.appendChild(btn);
+      el.mobileUrlsList.appendChild(row);
+    });
   }
 
   function updateTransportUI() {
@@ -317,12 +357,27 @@
       state.serverConnected = true;
       updateServerStatus('online', 'متصل بالسيرفر وجاهز');
       socket.emit('register-device', {
+        installId: state.installId,
         deviceId: state.deviceId,
-        password: state.password
+        deviceSecret: state.deviceSecret,
+        password: state.password,
+        platform: 'windows-desktop'
       });
     });
 
-    socket.on('device-registered', () => {
+    socket.on('device-registered', async (res) => {
+      if (res && res.deviceId) {
+        state.deviceId = res.deviceId;
+        if (res.deviceSecret) state.deviceSecret = res.deviceSecret;
+        await window.maRemote.saveDeviceIdentity({
+          deviceId: state.deviceId,
+          deviceSecret: state.deviceSecret
+        });
+        renderLocalCredentials();
+        if (res.isNewId) {
+          showToast(`تم تخصيص عنوان دائم وفريد لجهازك: ${formatDeviceId(res.deviceId)}`, 'success', 4500);
+        }
+      }
       updateServerStatus('online', 'متصل بالسيرفر وجاهز');
     });
 
@@ -1428,15 +1483,7 @@
       showToast('تم حفظ الإعدادات وإعادة الاتصال بالسيرفر.', 'success', 2600);
     });
 
-    el.btnResetDeviceId.addEventListener('click', async () => {
-      const nextId = await window.maRemote.resetDeviceId();
-      state.deviceId = nextId;
-      renderLocalCredentials();
-      connectSignalingServer();
-      showToast('تم توليد معرّف جهاز جديد.', 'success');
-    });
-
-    el.btnToggleLocalServer.addEventListener('click', async () => {
+    const toggleLocalServer = async () => {
       if (state.localServerRunning) {
         await window.maRemote.stopLocalServer();
         state.localServerRunning = false;
@@ -1448,15 +1495,32 @@
           state.localServerRunning = true;
           state.localServerPort = res.port;
           state.serverUrl = res.url;
+          state.lanUrls = res.lanUrls || [];
           el.serverUrlInput.value = res.url;
           await window.maRemote.saveSettings({ serverUrl: res.url });
           updateLocalServerUI();
+          await renderMobileUrls();
           connectSignalingServer();
           showToast(`تم تشغيل السيرفر المدمج على المنفذ ${res.port}`, 'success');
         } else {
           showToast(`تعذر تشغيل السيرفر المدمج: ${res.error}`, 'error');
         }
       }
+    };
+
+    el.btnToggleLocalServer.addEventListener('click', toggleLocalServer);
+    el.btnMobileStartServer.addEventListener('click', toggleLocalServer);
+
+    // Mobile Modal
+    el.btnOpenMobileModal.addEventListener('click', async () => {
+      updateLocalServerUI();
+      await renderMobileUrls();
+      el.mobileModal.classList.remove('hidden');
+    });
+    el.btnCloseMobileModal.addEventListener('click', () => el.mobileModal.classList.add('hidden'));
+    el.btnDoneMobileModal.addEventListener('click', () => el.mobileModal.classList.add('hidden'));
+    el.mobileModal.addEventListener('click', (e) => {
+      if (e.target === el.mobileModal) el.mobileModal.classList.add('hidden');
     });
 
     window.addEventListener('beforeunload', () => {
@@ -1467,7 +1531,10 @@
   // ===== Bootstrap =====
   async function init() {
     const info = await window.maRemote.getInitInfo();
+    state.installId = info.installId;
     state.deviceId = info.deviceId;
+    state.deviceSecret = info.deviceSecret;
+    state.lanUrls = info.lanUrls || [];
     state.password = info.password;
     state.passwordVisible = true; // visible initially on dashboard so host can share it easily
     state.serverUrl = info.serverUrl;

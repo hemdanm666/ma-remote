@@ -1,6 +1,8 @@
 'use strict';
 
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
 
@@ -11,6 +13,19 @@ const DEFAULT_HOST = process.env.HOST || '0.0.0.0';
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_WINDOW_MS = 60 * 1000;
 
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp'
+};
+
 function normalizeId(rawId) {
   return String(rawId || '').replace(/\s+/g, '').trim();
 }
@@ -19,23 +34,155 @@ function normalizePassword(rawPassword) {
   return String(rawPassword || '').replace(/\s+/g, '').trim();
 }
 
-function hashPassword(password, salt) {
-  return crypto.scryptSync(password, salt, 32).toString('hex');
+function hashSecret(value, salt) {
+  return crypto.scryptSync(value, salt, 32).toString('hex');
 }
 
-function verifyPassword(password, salt, expectedHash) {
-  if (!password || !salt || !expectedHash) return false;
-  const computed = crypto.scryptSync(password, salt, 32);
+function verifySecret(value, salt, expectedHash) {
+  if (!value || !salt || !expectedHash) return false;
+  const computed = crypto.scryptSync(value, salt, 32);
   const expected = Buffer.from(expectedHash, 'hex');
   if (computed.length !== expected.length) return false;
   return crypto.timingSafeEqual(computed, expected);
 }
 
+/**
+ * Persistent atomic registry guaranteeing globally unique, permanent,
+ * hijack-proof Device IDs across Windows, Android, and iOS installations.
+ */
+class DeviceRegistry {
+  constructor(dataDir) {
+    this.dataDir = dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
+    this.filePath = path.join(this.dataDir, 'device-registry.json');
+    this.byInstallId = new Map(); // installId -> { deviceId, secretSalt, secretHash, platform, createdAt }
+    this.issuedIds = new Set(); // ALL ever-issued deviceIds (never reused!)
+    this.load();
+  }
+
+  load() {
+    try {
+      if (!fs.existsSync(this.filePath)) return;
+      const raw = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
+      if (Array.isArray(raw.issuedIds)) {
+        for (const id of raw.issuedIds) this.issuedIds.add(String(id));
+      }
+      if (raw.records && typeof raw.records === 'object') {
+        for (const [installId, rec] of Object.entries(raw.records)) {
+          if (rec && rec.deviceId) {
+            this.byInstallId.set(installId, rec);
+            this.issuedIds.add(String(rec.deviceId));
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[MA Remote] Failed to load device registry:', err.message);
+    }
+  }
+
+  save() {
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      const records = {};
+      for (const [installId, rec] of this.byInstallId.entries()) {
+        records[installId] = rec;
+      }
+      const payload = JSON.stringify({
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        totalIssued: this.issuedIds.size,
+        issuedIds: Array.from(this.issuedIds),
+        records
+      }, null, 2);
+
+      // Atomic write via temp file + rename to prevent corruption
+      const tmpPath = `${this.filePath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, payload, 'utf8');
+      fs.renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      console.error('[MA Remote] Failed to persist device registry:', err.message);
+    }
+  }
+
+  allocateUniqueId() {
+    // 9-digit unique random ID checked against EVERY previously issued ID.
+    // Automatically expands to 10+ digits if density ever grows high.
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const candidate = String(crypto.randomInt(100000000, 1000000000));
+      if (!this.issuedIds.has(candidate)) return candidate;
+    }
+    for (let attempt = 0; attempt < 500; attempt += 1) {
+      const candidate = String(crypto.randomInt(1000000000, 9999999999));
+      if (!this.issuedIds.has(candidate)) return candidate;
+    }
+    // Guaranteed fallback based on timestamp + crypto entropy
+    return String(Date.now()).slice(-10) + String(crypto.randomInt(10, 99));
+  }
+
+  resolveOrIssue({ installId, claimedDeviceId, deviceSecret, platform }) {
+    const cleanInstallId = String(installId || '').trim();
+    if (!/^[A-Za-z0-9_-]{12,128}$/.test(cleanInstallId)) {
+      return {
+        ok: false,
+        error: 'معرّف التثبيت (installId) غير صالح. يرجى تحديث التطبيق.'
+      };
+    }
+
+    const existing = this.byInstallId.get(cleanInstallId);
+    if (existing) {
+      // Returning device: must present valid cryptographic deviceSecret
+      if (!deviceSecret || !verifySecret(String(deviceSecret), existing.secretSalt, existing.secretHash)) {
+        return {
+          ok: false,
+          code: 'IDENTITY_MISMATCH',
+          error: 'فشل التحقق من هوية الجهاز الدائمة. تم رفض الاتصال لحماية معرّف الجهاز.'
+        };
+      }
+      return {
+        ok: true,
+        deviceId: existing.deviceId,
+        deviceSecret: String(deviceSecret),
+        isNew: false
+      };
+    }
+
+    // Never allow a brand-new installation to claim an already-issued deviceId
+    const claimed = normalizeId(claimedDeviceId);
+    if (claimed && this.issuedIds.has(claimed)) {
+      // Issue a brand-new globally unique ID instead of reusing/colliding
+      console.warn(`[MA Remote] Prevented duplicate ID claim (${claimed}); issuing fresh unique ID.`);
+    }
+
+    const newDeviceId = this.allocateUniqueId();
+    const newSecret = crypto.randomBytes(32).toString('hex');
+    const secretSalt = crypto.randomBytes(16).toString('hex');
+    const secretHash = hashSecret(newSecret, secretSalt);
+
+    this.issuedIds.add(newDeviceId);
+    this.byInstallId.set(cleanInstallId, {
+      deviceId: newDeviceId,
+      secretSalt,
+      secretHash,
+      platform: String(platform || 'unknown').slice(0, 32),
+      createdAt: new Date().toISOString()
+    });
+    this.save();
+
+    return {
+      ok: true,
+      deviceId: newDeviceId,
+      deviceSecret: newSecret,
+      isNew: true
+    };
+  }
+}
+
 function createSignalingServer(options = {}) {
   const port = options.port || DEFAULT_PORT;
   const host = options.host || DEFAULT_HOST;
+  const mobileDir = path.join(__dirname, 'mobile');
+  const registry = new DeviceRegistry(options.dataDir);
 
-  // Map<deviceId, { socketId, passwordHash, salt, locked, activeSessionId, connectedAt }>
+  // Map<deviceId, { socketId, passwordHash, salt, locked, activeSessionId, platform, connectedAt }>
   const devices = new Map();
   // Map<socketId, deviceId>
   const socketToDevice = new Map();
@@ -44,19 +191,63 @@ function createSignalingServer(options = {}) {
   // Map<key(controllerSocketId:targetId), { count, resetAt }>
   const failedAttempts = new Map();
 
+  function serveStaticFile(res, baseDir, reqPath) {
+    const cleanRel = reqPath === '/' || reqPath === '' ? 'index.html' : reqPath.replace(/^\/+/, '');
+    const fullPath = path.resolve(baseDir, cleanRel);
+    // Strict path traversal protection
+    if (!fullPath.startsWith(path.resolve(baseDir))) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return true;
+    }
+    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+      return false;
+    }
+    const ext = path.extname(fullPath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const headers = { 'Content-Type': contentType };
+    if (cleanRel === 'sw.js') {
+      headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
+    } else if (ext === '.png' || ext === '.ico') {
+      headers['Cache-Control'] = 'public, max-age=86400';
+    }
+    res.writeHead(200, headers);
+    fs.createReadStream(fullPath).pipe(res);
+    return true;
+  }
+
   const httpServer = http.createServer((req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    if (req.url === '/' || req.url === '/health') {
+    const parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const pathname = parsedUrl.pathname;
+
+    if (pathname === '/health' || pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
         status: 'ok',
         app: 'MA Remote Signaling Server',
         onlineDevices: devices.size,
+        totalUniqueIssuedIds: registry.issuedIds.size,
         activeSessions: sessions.size,
+        mobileReady: fs.existsSync(path.join(mobileDir, 'index.html')),
         timestamp: new Date().toISOString()
       }));
       return;
     }
+
+    // Serve Mobile PWA (Android & iPhone) at / and /mobile/*
+    if (pathname === '/mobile' || pathname === '/mobile/') {
+      if (serveStaticFile(res, mobileDir, 'index.html')) return;
+    }
+    if (pathname.startsWith('/mobile/')) {
+      const sub = pathname.slice('/mobile/'.length);
+      if (serveStaticFile(res, mobileDir, sub)) return;
+    }
+    if (serveStaticFile(res, mobileDir, pathname)) return;
+
+    // Fallback to mobile index for clean navigation
+    if (pathname === '/' && serveStaticFile(res, mobileDir, 'index.html')) return;
+
     res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ error: 'Not Found' }));
   });
@@ -66,7 +257,6 @@ function createSignalingServer(options = {}) {
       origin: '*',
       methods: ['GET', 'POST']
     },
-    // Allow binary file chunk relay fallback up to 2 MB per packet
     maxHttpBufferSize: 2 * 1024 * 1024,
     pingInterval: 10000,
     pingTimeout: 20000
@@ -142,15 +332,7 @@ function createSignalingServer(options = {}) {
 
   io.on('connection', (socket) => {
     socket.on('register-device', (payload = {}, ack) => {
-      const deviceId = normalizeId(payload.deviceId);
       const password = normalizePassword(payload.password);
-
-      if (!/^[A-Za-z0-9]{6,12}$/.test(deviceId)) {
-        const err = { ok: false, error: 'صيغة معرّف الجهاز غير صالحة.' };
-        socket.emit('register-error', err);
-        if (typeof ack === 'function') ack(err);
-        return;
-      }
 
       if (!/^\d{6}$/.test(password)) {
         const err = { ok: false, error: 'يجب أن تتكون كلمة المرور من 6 أرقام.' };
@@ -158,6 +340,22 @@ function createSignalingServer(options = {}) {
         if (typeof ack === 'function') ack(err);
         return;
       }
+
+      // Resolve globally unique permanent Device ID via atomic server registry
+      const identity = registry.resolveOrIssue({
+        installId: payload.installId,
+        claimedDeviceId: payload.deviceId,
+        deviceSecret: payload.deviceSecret,
+        platform: payload.platform
+      });
+
+      if (!identity.ok) {
+        socket.emit('register-error', identity);
+        if (typeof ack === 'function') ack(identity);
+        return;
+      }
+
+      const deviceId = identity.deviceId;
 
       // Disconnect stale mapping for same socket
       const previousId = socketToDevice.get(socket.id);
@@ -167,14 +365,16 @@ function createSignalingServer(options = {}) {
 
       const existing = devices.get(deviceId);
       if (existing && existing.socketId !== socket.id && io.sockets.sockets.has(existing.socketId)) {
-        const err = { ok: false, error: 'معرّف الجهاز مستخدم حالياً من جلسة أخرى.' };
-        socket.emit('register-error', err);
-        if (typeof ack === 'function') ack(err);
-        return;
+        // Kick old socket belonging to the exact same verified owner (reconnection)
+        const oldSock = io.sockets.sockets.get(existing.socketId);
+        if (existing.activeSessionId) {
+          cleanupSession(existing.activeSessionId, existing.socketId, 'peer-reconnected');
+        }
+        if (oldSock) oldSock.disconnect(true);
       }
 
       const salt = crypto.randomBytes(16).toString('hex');
-      const passwordHash = hashPassword(password, salt);
+      const passwordHash = hashSecret(password, salt);
 
       devices.set(deviceId, {
         socketId: socket.id,
@@ -182,11 +382,19 @@ function createSignalingServer(options = {}) {
         salt,
         locked: false,
         activeSessionId: null,
+        platform: String(payload.platform || 'unknown'),
         connectedAt: Date.now()
       });
       socketToDevice.set(socket.id, deviceId);
 
-      const okRes = { ok: true, deviceId, onlineDevices: devices.size };
+      const okRes = {
+        ok: true,
+        deviceId,
+        deviceSecret: identity.deviceSecret,
+        isNewId: identity.isNew,
+        permanent: true,
+        onlineDevices: devices.size
+      };
       socket.emit('device-registered', okRes);
       if (typeof ack === 'function') ack(okRes);
     });
@@ -210,7 +418,7 @@ function createSignalingServer(options = {}) {
 
       const salt = crypto.randomBytes(16).toString('hex');
       device.salt = salt;
-      device.passwordHash = hashPassword(password, salt);
+      device.passwordHash = hashSecret(password, salt);
 
       const okRes = { ok: true };
       if (typeof ack === 'function') ack(okRes);
@@ -285,7 +493,7 @@ function createSignalingServer(options = {}) {
         return;
       }
 
-      const matched = verifyPassword(password, targetDevice.salt, targetDevice.passwordHash);
+      const matched = verifySecret(password, targetDevice.salt, targetDevice.passwordHash);
       if (!matched) {
         const count = recordFailedAttempt(socket.id, targetId);
         const remaining = Math.max(0, MAX_FAILED_ATTEMPTS - count);
@@ -306,7 +514,6 @@ function createSignalingServer(options = {}) {
         return;
       }
 
-      // Authorized! Create cryptographically strong session token
       clearFailedAttempts(socket.id, targetId);
       const sessionId = crypto.randomUUID();
       const sessionToken = crypto.randomBytes(24).toString('hex');
@@ -328,14 +535,16 @@ function createSignalingServer(options = {}) {
       io.to(targetDevice.socketId).emit('incoming-session', {
         sessionId,
         sessionToken,
-        fromId: controllerId
+        fromId: controllerId,
+        fromPlatform: controllerDevice.platform
       });
 
       const okRes = {
         ok: true,
         sessionId,
         sessionToken,
-        targetId
+        targetId,
+        targetPlatform: targetDevice.platform
       };
       socket.emit('auth-success', okRes);
       if (typeof ack === 'function') ack(okRes);
@@ -372,7 +581,7 @@ function createSignalingServer(options = {}) {
       });
     });
 
-    // Low-latency Socket.io fallback for control commands (strictly authorized)
+    // Low-latency Socket.io fallback for control commands
     socket.on('control-event', (payload = {}) => {
       const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
       if (!session || socket.id !== session.controllerSocketId) return;
@@ -454,7 +663,6 @@ function createSignalingServer(options = {}) {
         }
       }
 
-      // Clean any rate limit entries owned by this socket
       for (const key of failedAttempts.keys()) {
         if (key.startsWith(`${socket.id}:`)) {
           failedAttempts.delete(key);
@@ -488,21 +696,23 @@ function createSignalingServer(options = {}) {
     });
   }
 
-  return { httpServer, io, start, stop };
+  return { httpServer, io, registry, start, stop };
 }
 
 if (require.main === module) {
   const server = createSignalingServer({ port: DEFAULT_PORT, host: DEFAULT_HOST });
   server.start().then(({ port, host }) => {
-    console.log(`==============================================`);
-    console.log(`  MA Remote Signaling Server is running`);
-    console.log(`  Address : http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
-    console.log(`  Health  : http://localhost:${port}/health`);
-    console.log(`==============================================`);
+    const shownHost = host === '0.0.0.0' ? 'localhost' : host;
+    console.log(`==================================================`);
+    console.log(`  MA Remote Server (Desktop + Mobile PWA Ready)`);
+    console.log(`  Desktop/Mobile : http://${shownHost}:${port}`);
+    console.log(`  Health Check   : http://localhost:${port}/health`);
+    console.log(`  Unique IDs DB  : ${server.registry.filePath}`);
+    console.log(`==================================================`);
   }).catch((err) => {
     console.error('Failed to start MA Remote server:', err.message);
     process.exit(1);
   });
 }
 
-module.exports = { createSignalingServer };
+module.exports = { createSignalingServer, DeviceRegistry };
