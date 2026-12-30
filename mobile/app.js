@@ -54,9 +54,21 @@
     return `${(n / (1024 * 1024)).toFixed(2)} MB`;
   }
 
+  const DEFAULT_CLOUD_SERVER = 'https://ma-remote.cloud.run';
+  function getDefaultServerUrl() {
+    const saved = localStorage.getItem(SERVER_KEY);
+    if (saved) return saved;
+    const isNative = Boolean(window.Capacitor) || Boolean(window.AndroidBridge) || window.location.protocol === 'capacitor:' || window.location.protocol === 'file:';
+    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    if (isNative || (isLocalhost && !window.location.port)) {
+      return DEFAULT_CLOUD_SERVER;
+    }
+    return window.location.origin;
+  }
+
   const identity = loadIdentity();
   const state = {
-    serverUrl: localStorage.getItem(SERVER_KEY) || window.location.origin,
+    serverUrl: getDefaultServerUrl(),
     password: genPass(),
     socket: null,
     connected: false,
@@ -584,6 +596,17 @@
     tr.status = 'done';
     renderTransfer(tr);
     const blob = new Blob(tr.chunks);
+    if (window.AndroidBridge && window.AndroidBridge.saveBase64File) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const b64 = res.includes(',') ? res.split(',')[1] : res;
+        const ok = window.AndroidBridge.saveBase64File(tr.name, b64, blob.type || 'application/octet-stream');
+        toast(ok ? `تم حفظ الملف في Downloads/MA Remote: ${tr.name}` : `تعذر حفظ الملف: ${tr.name}`, ok ? 'success' : 'error');
+      };
+      reader.readAsDataURL(blob);
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -635,13 +658,21 @@
     state.socket.emit('connect-request', { targetId, password });
   };
 
+  function copyStr(text) {
+    if (window.AndroidBridge && window.AndroidBridge.copyText) {
+      window.AndroidBridge.copyText(String(text));
+    } else if (navigator.clipboard) {
+      navigator.clipboard.writeText(String(text));
+    }
+  }
+
   el.btnCopyId.onclick = () => {
     if (!identity.deviceId) return;
-    navigator.clipboard?.writeText(identity.deviceId);
+    copyStr(identity.deviceId);
     toast('تم نسخ المعرّف الفريد.', 'success');
   };
   el.btnCopyPass.onclick = () => {
-    navigator.clipboard?.writeText(state.password);
+    copyStr(state.password);
     toast('تم نسخ كلمة المرور.', 'success');
   };
   el.btnRegenPass.onclick = () => {
@@ -737,8 +768,11 @@
     }
   };
 
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/mobile/sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !window.Capacitor && !window.AndroidBridge) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+  if (window.Capacitor || window.AndroidBridge) {
+    el.installBanner.classList.add('hidden');
   }
 
   el.iosShareNote.classList.remove('hidden');

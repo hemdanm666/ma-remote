@@ -8,18 +8,18 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="MA Remote" />
-  <link rel="manifest" href="/mobile/manifest.json" />
-  <link rel="icon" type="image/png" href="/mobile/icons/icon-192.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/mobile/icons/apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
   <title>MA Remote - الجوال</title>
-  <link rel="stylesheet" href="/mobile/styles.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="mobile-shell">
     <!-- Header -->
     <header class="m-header">
       <div class="m-brand">
-        <img src="/mobile/icons/icon-192.png" alt="MA Remote" class="m-logo" />
+        <img src="./icons/icon-192.png" alt="MA Remote" class="m-logo" />
         <div>
           <h1>MA Remote</h1>
           <span>تحكم فوري من الجوال</span>
@@ -35,7 +35,7 @@
     <main class="m-main" id="dashboardView">
       <!-- Install App Banner -->
       <div class="install-banner hidden" id="installBanner">
-        <img src="/mobile/icons/icon-192.png" alt="MA" class="install-icon" />
+        <img src="./icons/icon-192.png" alt="MA" class="install-icon" />
         <div class="install-text">
           <strong>تثبيت MA Remote على جوالك</strong>
           <span id="installHintText">أضف التطبيق للشاشة الرئيسية بأيقونته الكاملة</span>
@@ -206,7 +206,7 @@
     <input type="file" id="fileInput" class="hidden" multiple />
   </div>
 
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="/mobile/app.js"></script>
+  <script src="./vendor/socket.io.min.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

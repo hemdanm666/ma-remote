@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://hemdanm666.github.io/ma-remote/sitemap.xml
+Sitemap: https://ma-remote.cloud.run/sitemap.xml
