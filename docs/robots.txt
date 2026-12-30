@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://hemdanm666.github.io/ma-remote/sitemap.xml
