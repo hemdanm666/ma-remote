@@ -151,6 +151,26 @@ html, body {
 .m-steps .done { color: #6ee7b7; }
 .m-steps .active { color: var(--cyan); font-weight: 700; }
 
+.host-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; border-radius: 14px;
+  background: linear-gradient(90deg, rgba(16, 185, 129, 0.2), rgba(16, 23, 39, 0.95));
+  border: 1px solid rgba(16, 185, 129, 0.5); font-size: 12.5px;
+}
+.host-banner strong { display: block; color: #ecfdf5; }
+.host-banner span { font-size: 11.5px; color: #a7f3d0; }
+.danger-btn { background: rgba(239, 68, 68, 0.88) !important; border-color: #f87171 !important; color: #fff !important; }
+
+.consent-card { text-align: center; gap: 14px !important; border-color: rgba(56, 189, 248, 0.45) !important; }
+.consent-desc { font-size: 13.5px; color: #cbd5e1; line-height: 1.65; }
+.consent-btns { display: flex; flex-direction: column; gap: 10px; }
+.btn-accept, .btn-reject {
+  width: 100%; height: 48px; border: none; border-radius: 12px;
+  font-size: 15px; font-weight: 800; cursor: pointer;
+}
+.btn-accept { background: linear-gradient(135deg, #10b981, #059669); color: #fff; box-shadow: 0 8px 20px rgba(16, 185, 129, 0.35); }
+.btn-reject { background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.55); color: #fecaca; }
+
 .recent-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .recent-chip {
   padding: 5px 10px; border-radius: 999px;

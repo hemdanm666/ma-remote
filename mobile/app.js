@@ -106,7 +106,10 @@
     touchStage: $('touchStage'), videoZoomWrap: $('videoZoomWrap'),
     remoteVideo: $('remoteVideo'), relayCanvas: $('relayCanvas'),
     videoWaiting: $('videoWaiting'), waitingTitle: $('waitingTitle'),
-    mStepP2P: $('mStepP2P'), mStepStream: $('mStepStream'), btnForceRelay: $('btnForceRelay'),
+    mStepConsent: $('mStepConsent'), mStepP2P: $('mStepP2P'), mStepStream: $('mStepStream'), btnForceRelay: $('btnForceRelay'),
+    hostBanner: $('hostBanner'), hostPeerText: $('hostPeerText'), btnStopHost: $('btnStopHost'),
+    consentModal: $('consentModal'), consentFromId: $('consentFromId'), consentPlatform: $('consentPlatform'),
+    btnConsentAccept: $('btnConsentAccept'), btnConsentReject: $('btnConsentReject'),
     lockBanner: $('lockBanner'),
     kbdDrawer: $('kbdDrawer'), kbdInput: $('kbdInput'), btnSendText: $('btnSendText'), btnCloseKbd: $('btnCloseKbd'),
     btnModeKeyboard: $('btnModeKeyboard'), btnRightClick: $('btnRightClick'),
@@ -116,6 +119,82 @@
     serverUrlInput: $('serverUrlInput'), btnCloseServerModal: $('btnCloseServerModal'), btnSaveServerUrl: $('btnSaveServerUrl'),
     toastBox: $('toastBox'), fileInput: $('fileInput')
   };
+
+  let pendingConsent = null;
+  let hostSharingActive = false;
+
+  function platformLabel(p) {
+    if (!p) return 'جهاز';
+    if (p.includes('win')) return 'كمبيوتر Windows';
+    if (p.includes('android')) return 'هاتف Android';
+    if (p.includes('ios')) return 'iPhone / iPad';
+    return p;
+  }
+
+  function b64ToUint8(b64) {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr;
+  }
+
+  // Native Android MediaProjection callbacks (called by MainActivity / ScreenCaptureService!)
+  window.onAndroidScreenFrame = (b64, w, h) => {
+    if (!hostSharingActive || !state.sessionId || !state.socket || !state.connected) return;
+    try {
+      const u8 = b64ToUint8(b64);
+      state.socket.emit('screen-frame', {
+        sessionId: state.sessionId,
+        sessionToken: state.sessionToken,
+        mime: 'image/jpeg',
+        w: w || 720,
+        h: h || 1280,
+        frame: u8.buffer,
+        ts: Date.now()
+      });
+    } catch (_) {}
+  };
+
+  window.onAndroidScreenShareResult = (granted) => {
+    if (!state.sessionId) return;
+    if (granted) {
+      hostSharingActive = true;
+      el.hostPeerText.textContent = formatId(state.peerId);
+      el.hostBanner.classList.remove('hidden');
+      state.socket?.emit('accept-session', {
+        sessionId: state.sessionId,
+        sessionToken: state.sessionToken,
+        capabilities: { screen: true, control: false, files: true }
+      });
+      toast('جارٍ مشاركة شاشة جوالك الآن (تعمل حتى لو خرجت من التطبيق).', 'success');
+    } else {
+      state.socket?.emit('reject-session', {
+        sessionId: state.sessionId,
+        sessionToken: state.sessionToken,
+        reason: 'screen-permission-denied',
+        message: 'لم يمنح الطرف الآخر صلاحية مشاركة شاشة الهاتف.'
+      });
+      cleanupHostState();
+      toast('تم إلغاء مشاركة الشاشة.', 'warning');
+    }
+  };
+
+  window.onAndroidScreenShareStopped = () => {
+    if (hostSharingActive && state.sessionId) {
+      state.socket?.emit('end-session', { sessionId: state.sessionId, sessionToken: state.sessionToken, reason: 'host-stopped-sharing' });
+    }
+    cleanupHostState();
+  };
+
+  function cleanupHostState() {
+    hostSharingActive = false;
+    pendingConsent = null;
+    el.consentModal.classList.add('hidden');
+    el.hostBanner.classList.add('hidden');
+    if (window.AndroidBridge && window.AndroidBridge.clearIncomingNotification) {
+      window.AndroidBridge.clearIncomingNotification();
+    }
+  }
 
   function toast(msg, type = 'info') {
     const d = document.createElement('div');
@@ -216,7 +295,25 @@
       toast(err?.message || 'تم رفض الاتصال', 'error');
     });
 
-    socket.on('auth-success', async (res) => {
+    // Host: Incoming connection request -> show Trust / Consent Modal + Android notification & vibrate!
+    socket.on('incoming-session', (payload) => {
+      if (!payload || !payload.sessionId || !payload.sessionToken) return;
+      pendingConsent = payload;
+      state.sessionId = payload.sessionId;
+      state.sessionToken = payload.sessionToken;
+      state.peerId = payload.fromId;
+      el.consentFromId.textContent = formatId(payload.fromId);
+      el.consentPlatform.textContent = platformLabel(payload.fromPlatform);
+      el.consentModal.classList.remove('hidden');
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+      if (window.AndroidBridge && window.AndroidBridge.notifyIncomingSession) {
+        window.AndroidBridge.notifyIncomingSession(formatId(payload.fromId));
+      }
+      toast(`طلب اتصال وارد من ${formatId(payload.fromId)}`, 'warning');
+    });
+
+    // Controller: Password matched -> waiting for peer trust/consent approval!
+    socket.on('auth-accepted-waiting', (res) => {
       el.btnConnect.disabled = false;
       el.btnConnectText.textContent = 'اتصال الآن';
       el.connectError.classList.add('hidden');
@@ -231,11 +328,13 @@
       saveRecent(res.targetId);
 
       el.sessionPeerId.textContent = formatId(res.targetId);
-      el.transportPill.textContent = 'ربط...';
+      el.transportPill.textContent = 'بانتظار الموافقة';
       el.fpsPill.textContent = '--fps';
-      el.waitingTitle.textContent = 'جارٍ الاتصال السريع بالجهاز البعيد...';
-      el.mStepP2P.className = 'active';
-      el.mStepP2P.textContent = '● جارٍ محاولة WebRTC P2P';
+      el.waitingTitle.textContent = 'تم التحقق من كلمة المرور — بانتظار موافقة الطرف الآخر...';
+      el.mStepConsent.className = 'active';
+      el.mStepConsent.textContent = '● بانتظار موافقة الجهاز الآخر على عرض الشاشة...';
+      el.mStepP2P.className = '';
+      el.mStepP2P.textContent = '○ انتظار ربط الشاشة...';
       el.mStepStream.className = '';
       el.mStepStream.textContent = '○ انتظار أول إطار من الشاشة...';
       el.btnForceRelay.classList.add('hidden');
@@ -243,11 +342,44 @@
       el.remoteVideo.classList.remove('hidden');
       el.videoWaiting.classList.remove('hidden');
       el.sessionView.classList.remove('hidden');
+    });
+
+    // Controller: Peer rejected or timed out
+    socket.on('session-rejected', (payload) => {
+      cleanupSession();
+      const msg = payload?.message || 'رفض الطرف الآخر طلب الاتصال.';
+      el.connectError.textContent = msg;
+      el.connectError.classList.remove('hidden');
+      toast(msg, 'error');
+    });
+
+    // Controller: Peer accepted consent -> start WebRTC + fast relay!
+    socket.on('session-accepted', async (res) => {
+      if (res.sessionId !== state.sessionId) return;
+      el.mStepConsent.className = 'done';
+      el.mStepConsent.textContent = '✓ وافق الطرف الآخر على عرض الشاشة';
+      el.mStepP2P.className = 'active';
+      el.mStepP2P.textContent = '● جارٍ ربط البث المباشر...';
+      el.waitingTitle.textContent = 'جارٍ تحميل الشاشة...';
+
+      // If target is an Android APK using native MediaProjection, frames arrive immediately via Relay!
+      if (res.targetPlatform === 'android-apk') {
+        requestRelay();
+        startMonitors();
+        return;
+      }
+      if (res.targetPlatform === 'ios') {
+        el.waitingTitle.textContent = 'الطرف الآخر يستخدم iPhone — نقل الملفات متاح مباشرة. مشاركة شاشة iOS تتطلب تطبيق ReplayKit أصلي.';
+        startMonitors();
+        return;
+      }
 
       await startWebRTC();
       startRelayFallback();
       startMonitors();
     });
+
+    socket.on('auth-success', () => {});
 
     socket.on('webrtc-answer', async (p) => {
       if (p.sessionId !== state.sessionId || !state.pc) return;
@@ -604,6 +736,10 @@
     clearTimeout(state.relayFallbackTimer);
     clearInterval(state.pingTimer);
     clearInterval(state.fpsTimer);
+    if (hostSharingActive && window.AndroidBridge && window.AndroidBridge.stopScreenShare) {
+      window.AndroidBridge.stopScreenShare();
+    }
+    cleanupHostState();
     if (state.pc) { try { state.pc.close(); } catch (_) {} state.pc = null; }
     state.dcReliable = state.dcFast = state.dcFile = null;
     state.sessionId = state.sessionToken = state.peerId = null;
@@ -614,6 +750,47 @@
   }
 
   // ===== UI Bindings =====
+  el.btnConsentAccept.onclick = () => {
+    if (!pendingConsent) return;
+    el.consentModal.classList.add('hidden');
+    if (window.AndroidBridge && window.AndroidBridge.clearIncomingNotification) {
+      window.AndroidBridge.clearIncomingNotification();
+    }
+    if (window.AndroidBridge && window.AndroidBridge.startScreenShare) {
+      // Triggers OS MediaProjection prompt; accept-session fires inside onAndroidScreenShareResult(true)!
+      window.AndroidBridge.startScreenShare();
+    } else {
+      // iOS / Web fallback: accept for direct File Transfer + clear notice
+      hostSharingActive = true;
+      el.hostPeerText.textContent = formatId(state.peerId);
+      el.hostBanner.classList.remove('hidden');
+      state.socket?.emit('accept-session', {
+        sessionId: state.sessionId,
+        sessionToken: state.sessionToken,
+        capabilities: { screen: false, control: false, files: true }
+      });
+    }
+  };
+  el.btnConsentReject.onclick = () => {
+    if (pendingConsent && state.socket) {
+      state.socket.emit('reject-session', {
+        sessionId: pendingConsent.sessionId,
+        sessionToken: pendingConsent.sessionToken,
+        reason: 'user-rejected',
+        message: 'رفض الطرف الآخر طلب الاتصال ومشاركة الشاشة.'
+      });
+    }
+    cleanupSession();
+    toast('تم رفض طلب الاتصال.', 'info');
+  };
+  el.btnStopHost.onclick = () => {
+    if (state.socket && state.sessionId) {
+      state.socket.emit('end-session', { sessionId: state.sessionId, sessionToken: state.sessionToken, reason: 'host-stopped-sharing' });
+    }
+    cleanupSession();
+    toast('تم إيقاف مشاركة الشاشة.', 'info');
+  };
+
   el.btnToggleRemotePass.onclick = () => { el.remotePasswordInput.type = el.remotePasswordInput.type === 'password' ? 'text' : 'password'; };
   el.remoteIdInput.oninput = () => { el.connectError.classList.add('hidden'); el.remoteIdInput.value = formatId(el.remoteIdInput.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 12)); };
   el.remotePasswordInput.oninput = () => { el.connectError.classList.add('hidden'); el.remotePasswordInput.value = el.remotePasswordInput.value.replace(/\D/g, '').slice(0, 6); };

@@ -127,6 +127,14 @@
         </p>
       </section>
 
+      <div class="host-banner hidden" id="hostBanner">
+        <div>
+          <strong>🟢 جارٍ مشاركة شاشة جوالك</strong>
+          <span>متصل بالجهاز: <b class="mono" dir="ltr" id="hostPeerText">-</b></span>
+        </div>
+        <button type="button" class="chip-btn danger-btn" id="btnStopHost">إيقاف</button>
+      </div>
+
       <div class="m-server-row">
         <button type="button" class="link-muted" id="btnOpenServerModal">تغيير عنوان السيرفر</button>
       </div>
@@ -161,7 +169,8 @@
           <span id="waitingTitle">جارٍ الاتصال السريع بالجهاز البعيد...</span>
           <div class="m-steps">
             <div class="done">✓ تم التحقق من كلمة المرور</div>
-            <div id="mStepP2P" class="active">● جارٍ محاولة WebRTC P2P</div>
+            <div id="mStepConsent" class="active">● بانتظار موافقة الجهاز الآخر...</div>
+            <div id="mStepP2P">○ انتظار ربط الشاشة...</div>
             <div id="mStepStream">○ انتظار أول إطار من الشاشة...</div>
           </div>
           <button type="button" class="chip-btn accent hidden" id="btnForceRelay">التبديل الفوري للبث السريع</button>
@@ -196,6 +205,22 @@
         <button type="button" id="btnCloseTransfers">✕</button>
       </div>
       <div class="tr-list" id="transferList"></div>
+    </div>
+
+    <!-- Incoming Trust / Consent Modal -->
+    <div class="m-modal hidden" id="consentModal">
+      <div class="m-modal-card consent-card">
+        <img src="./icons/icon-192.png" alt="MA" style="width:52px;height:52px;border-radius:14px;margin:0 auto;" />
+        <h3 style="text-align:center;">طلب اتصال وارد</h3>
+        <p class="consent-desc">
+          الجهاز <strong class="mono" dir="ltr" id="consentFromId">-</strong> (<span id="consentPlatform">-</span>) يطلب الاتصال بك.<br />
+          هل توافق على <strong>عرض الشاشة ونقل البيانات</strong>؟
+        </p>
+        <div class="consent-btns">
+          <button type="button" class="btn-accept" id="btnConsentAccept">✓ قبول ومشاركة الشاشة</button>
+          <button type="button" class="btn-reject" id="btnConsentReject">✕ رفض</button>
+        </div>
+      </div>
     </div>
 
     <!-- Server Modal -->

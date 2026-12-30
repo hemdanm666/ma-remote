@@ -309,6 +309,7 @@ function createSignalingServer(options = {}) {
   function cleanupSession(sessionId, initiatorSocketId, reason) {
     const session = sessions.get(sessionId);
     if (!session) return;
+    if (session.consentTimer) { clearTimeout(session.consentTimer); session.consentTimer = null; }
     sessions.delete(sessionId);
 
     const hostDevice = devices.get(session.hostId);
@@ -519,10 +520,22 @@ function createSignalingServer(options = {}) {
       clearFailedAttempts(socket.id, targetId);
       const sessionId = crypto.randomUUID();
       const sessionToken = crypto.randomBytes(24).toString('hex');
+      const consentTimer = setTimeout(() => {
+        const s = sessions.get(sessionId);
+        if (s && s.status === 'awaiting-consent') {
+          sessions.delete(sessionId);
+          if (targetDevice.activeSessionId === sessionId) targetDevice.activeSessionId = null;
+          if (controllerDevice.activeSessionId === sessionId) controllerDevice.activeSessionId = null;
+          io.to(s.controllerSocketId).emit('session-rejected', { sessionId, reason: 'timeout', message: 'انتهت مهلة انتظار موافقة الجهاز الآخر.' });
+          io.to(s.hostSocketId).emit('session-ended', { sessionId, reason: 'timeout' });
+        }
+      }, 60000);
 
       const session = {
         sessionId,
         sessionToken,
+        status: 'awaiting-consent',
+        consentTimer,
         hostId: targetId,
         hostSocketId: targetDevice.socketId,
         controllerId,
@@ -539,25 +552,66 @@ function createSignalingServer(options = {}) {
         sessionToken,
         fromId: controllerId,
         fromPlatform: controllerDevice.platform,
-        quality: payload.quality || 'auto'
+        quality: payload.quality || 'auto',
+        requireConsent: true
       });
 
       const okRes = {
         ok: true,
+        status: 'awaiting-consent',
         sessionId,
         sessionToken,
         targetId,
         targetPlatform: targetDevice.platform
       };
-      socket.emit('auth-success', okRes);
+      socket.emit('auth-accepted-waiting', okRes);
       if (typeof ack === 'function') ack(okRes);
     });
 
-    // WebRTC Signaling + Stream Negotiation (strictly gated by authorized session token)
+    socket.on('accept-session', (payload = {}) => {
+      const s = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!s || socket.id !== s.hostSocketId) return;
+      if (s.consentTimer) { clearTimeout(s.consentTimer); s.consentTimer = null; }
+      s.status = 'active';
+      const target = devices.get(s.hostId);
+      io.to(s.controllerSocketId).emit('session-accepted', {
+        sessionId: s.sessionId,
+        sessionToken: s.sessionToken,
+        targetId: s.hostId,
+        targetPlatform: target ? target.platform : 'unknown',
+        capabilities: payload.capabilities || {}
+      });
+      io.to(s.controllerSocketId).emit('auth-success', {
+        ok: true,
+        sessionId: s.sessionId,
+        sessionToken: s.sessionToken,
+        targetId: s.hostId,
+        targetPlatform: target ? target.platform : 'unknown',
+        capabilities: payload.capabilities || {}
+      });
+    });
+
+    socket.on('reject-session', (payload = {}) => {
+      const s = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!s || socket.id !== s.hostSocketId) return;
+      if (s.consentTimer) { clearTimeout(s.consentTimer); s.consentTimer = null; }
+      sessions.delete(s.sessionId);
+      const h = devices.get(s.hostId);
+      if (h && h.activeSessionId === s.sessionId) h.activeSessionId = null;
+      const c = devices.get(s.controllerId);
+      if (c && c.activeSessionId === s.sessionId) c.activeSessionId = null;
+      io.to(s.controllerSocketId).emit('session-rejected', {
+        sessionId: s.sessionId,
+        reason: payload.reason || 'rejected',
+        message: payload.message || 'رفض الطرف الآخر طلب الاتصال ومشاركة الشاشة.'
+      });
+    });
+
+    // WebRTC Signaling + Stream Negotiation (strictly gated by active consented session)
     for (const evt of ['webrtc-offer', 'webrtc-answer', 'ice-candidate', 'host-ready', 'stream-mode', 'stream-quality', 'stream-error', 'request-relay']) {
       socket.on(evt, (payload = {}) => {
         const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
-        if (!session) return;
+        if (!session || session.status !== 'active') return;
         const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
         const out = { ...payload };
         delete out.sessionToken;
@@ -568,7 +622,7 @@ function createSignalingServer(options = {}) {
     // Ultra-fast volatile binary screen frame relay (never queues stale frames!)
     socket.on('screen-frame', (payload = {}) => {
       const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
-      if (!session || socket.id !== session.hostSocketId) return;
+      if (!session || session.status !== 'active' || socket.id !== session.hostSocketId) return;
       const ctrlSocket = io.sockets.sockets.get(session.controllerSocketId);
       if (!ctrlSocket) return;
       ctrlSocket.volatile.emit('screen-frame', {
@@ -584,7 +638,7 @@ function createSignalingServer(options = {}) {
     // Low-latency Socket.io fallback for control commands
     socket.on('control-event', (payload = {}) => {
       const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
-      if (!session || socket.id !== session.controllerSocketId) return;
+      if (!session || session.status !== 'active' || socket.id !== session.controllerSocketId) return;
       const hostDevice = devices.get(session.hostId);
       if (!hostDevice || hostDevice.locked) return;
       io.to(session.hostSocketId).emit('control-event', {

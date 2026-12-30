@@ -149,8 +149,14 @@
     videoWaitingOverlay: $('videoWaitingOverlay'),
     connectStageTitle: $('connectStageTitle'),
     stepAuth: $('stepAuth'),
+    stepConsent: $('stepConsent'),
     stepP2P: $('stepP2P'),
     stepStream: $('stepStream'),
+    consentModal: $('consentModal'),
+    consentFromId: $('consentFromId'),
+    consentPlatform: $('consentPlatform'),
+    btnConsentAccept: $('btnConsentAccept'),
+    btnConsentReject: $('btnConsentReject'),
     connectStageNote: $('connectStageNote'),
     btnForceRelay: $('btnForceRelay'),
     lockedOverlay: $('lockedOverlay'),
@@ -467,8 +473,8 @@
       showToast(msg, 'error', 5000);
     });
 
-    // Controller: Handshake succeeded!
-    socket.on('auth-success', async (payload) => {
+    // Controller: Password matched -> wait for peer trust/consent approval!
+    socket.on('auth-accepted-waiting', (payload) => {
       setConnectingUI(false);
       clearConnectError();
       state.role = 'controller';
@@ -481,34 +487,65 @@
       saveRecentId(payload.targetId);
 
       enterControllerView();
+      el.stepConsent.className = 'active';
+      el.stepConsent.textContent = '● بانتظار موافقة الجهاز الآخر على عرض الشاشة...';
+      el.stepP2P.className = '';
+      el.stepP2P.textContent = '○ انتظار ربط الشاشة...';
+      el.connectStageTitle.textContent = 'تم التحقق — بانتظار موافقة الطرف الآخر...';
+    });
+
+    socket.on('session-rejected', (payload) => {
+      cleanupSessionState();
+      const msg = payload?.message || 'رفض الطرف الآخر طلب الاتصال ومشاركة الشاشة.';
+      showConnectError(msg);
+      showToast(msg, 'error', 5000);
+    });
+
+    // Controller: Peer approved trust/consent -> start WebRTC + Fast Relay immediately!
+    socket.on('session-accepted', async (payload) => {
+      if (payload.sessionId !== state.sessionId) return;
+      el.stepConsent.className = 'done';
+      el.stepConsent.textContent = '✓ وافق الطرف الآخر على عرض الشاشة';
+      el.stepP2P.className = 'active';
+      el.stepP2P.textContent = '● جارٍ التفاوض عبر WebRTC P2P';
+      el.connectStageTitle.textContent = 'جارٍ عرض الشاشة المباشرة...';
+
+      if (payload.targetPlatform === 'android-apk') {
+        requestFastRelay();
+        startPingAndFpsMonitor();
+        return;
+      }
+      if (payload.targetPlatform === 'ios') {
+        setProgressStep('error', 'الطرف الآخر يعمل على iPhone — نقل الملفات متاح مباشرة بينما بث شاشة iOS يتطلب تطبيق ReplayKit أصلي.');
+        startPingAndFpsMonitor();
+        return;
+      }
+
       await startControllerWebRTC();
       startRelayFallbackTimer();
       startPingAndFpsMonitor();
     });
 
-    // Host: Incoming authorized session -> capture screen FIRST (promise stored to eliminate race!)
-    socket.on('incoming-session', async (payload) => {
+    socket.on('auth-success', () => {});
+
+    // Host: Incoming connection request -> show Trust / Consent Modal BEFORE enabling nut.js or streaming!
+    socket.on('incoming-session', (payload) => {
       if (!payload || !payload.sessionId || !payload.sessionToken) return;
+      state.pendingIncoming = payload;
       state.role = 'host';
       state.sessionId = payload.sessionId;
       state.sessionToken = payload.sessionToken;
       state.peerId = payload.fromId;
-      state.controlLocked = false;
       state.quality = payload.quality || 'auto';
+      state.controlLocked = false;
       state.activeViewMode = 'connecting';
 
-      await window.maRemote.setSessionAuthorized(true, payload.sessionToken);
-      await window.maRemote.setControlLocked(false);
-
-      el.hostPeerIdDisplay.textContent = formatDeviceId(payload.fromId);
-      el.hostActiveBanner.classList.remove('hidden');
-      updateLockUI();
-      updateTransportUI();
-      showToast(`جلسة تحكم آمنة من ${formatDeviceId(payload.fromId)}`, 'success');
-
-      // Store promise so any early webrtc-offer ALWAYS waits until video tracks are attached!
-      state.hostPrepPromise = prepareHostWebRTC();
-      await state.hostPrepPromise;
+      const plat = String(payload.fromPlatform || '');
+      const platLabel = plat.includes('win') ? 'كمبيوتر Windows' : (plat.includes('android') ? 'هاتف Android' : (plat.includes('ios') ? 'iPhone / iPad' : 'جهاز بعيد'));
+      el.consentFromId.textContent = formatDeviceId(payload.fromId);
+      el.consentPlatform.textContent = platLabel;
+      el.consentModal.classList.remove('hidden');
+      showToast(`طلب اتصال وارد من ${formatDeviceId(payload.fromId)}`, 'warning', 6000);
     });
 
     // Host: WebRTC Offer (FIXED: ALWAYS awaits state.hostPrepPromise so video track is included!)
@@ -1316,6 +1353,8 @@
     el.remoteVideo.srcObject = null;
     el.sessionView.classList.add('hidden');
     el.quickActionsMenu.classList.add('hidden');
+    state.pendingIncoming = null;
+    el.consentModal.classList.add('hidden');
     el.hostActiveBanner.classList.add('hidden');
     el.tabSession.classList.add('hidden');
     el.tabSession.classList.remove('active');
@@ -1487,6 +1526,47 @@
     });
     el.btnCloseMobileModal.addEventListener('click', () => el.mobileModal.classList.add('hidden'));
     el.btnDoneMobileModal.addEventListener('click', () => el.mobileModal.classList.add('hidden'));
+
+    // Trust / Consent Modal buttons (Host side)
+    el.btnConsentAccept.addEventListener('click', async () => {
+      const inc = state.pendingIncoming;
+      if (!inc) return;
+      state.pendingIncoming = null;
+      el.consentModal.classList.add('hidden');
+
+      await window.maRemote.setSessionAuthorized(true, inc.sessionToken);
+      await window.maRemote.setControlLocked(false);
+      el.hostPeerIdDisplay.textContent = formatDeviceId(inc.fromId);
+      el.hostActiveBanner.classList.remove('hidden');
+      updateLockUI();
+      updateTransportUI();
+
+      // Prepare screen capture FIRST, then emit accept-session so caller receives frames immediately!
+      state.hostPrepPromise = prepareHostWebRTC();
+      await state.hostPrepPromise;
+      state.socket?.emit('accept-session', {
+        sessionId: inc.sessionId,
+        sessionToken: inc.sessionToken,
+        capabilities: { screen: true, control: true, files: true }
+      });
+      showToast(`وافقت على الاتصال من ${formatDeviceId(inc.fromId)}`, 'success');
+    });
+
+    el.btnConsentReject.addEventListener('click', () => {
+      const inc = state.pendingIncoming;
+      state.pendingIncoming = null;
+      el.consentModal.classList.add('hidden');
+      if (inc && state.socket) {
+        state.socket.emit('reject-session', {
+          sessionId: inc.sessionId,
+          sessionToken: inc.sessionToken,
+          reason: 'user-rejected',
+          message: 'رفض الطرف الآخر طلب الاتصال ومشاركة الشاشة.'
+        });
+      }
+      cleanupSessionState();
+      showToast('تم رفض طلب الاتصال.', 'info');
+    });
 
     window.addEventListener('beforeunload', cleanupSessionState);
   }

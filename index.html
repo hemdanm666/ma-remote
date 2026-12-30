@@ -252,7 +252,8 @@
             <h3 id="connectStageTitle">جارٍ إنشاء الاتصال السريع...</h3>
             <ul class="cp-steps">
               <li class="done" id="stepAuth">✓ تم التحقق من كلمة المرور</li>
-              <li class="active" id="stepP2P">● جارٍ التفاوض عبر WebRTC P2P</li>
+              <li class="active" id="stepConsent">● بانتظار موافقة الجهاز الآخر على عرض الشاشة</li>
+              <li id="stepP2P">○ انتظار التفاوض عبر WebRTC P2P</li>
               <li id="stepStream">○ انتظار أول إطار من الشاشة...</li>
             </ul>
             <p class="cp-note hidden" id="connectStageNote"></p>
@@ -348,6 +349,24 @@
         </div>
         <div class="modal-footer" style="justify-content:flex-end;">
           <button class="btn-primary-sm" id="btnDoneMobileModal">إغلاق</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Incoming Trust / Consent Modal -->
+    <div class="modal-backdrop hidden" id="consentModal">
+      <div class="modal-card" style="max-width:420px;text-align:center;">
+        <div class="modal-body" style="gap:14px;padding:24px;">
+          <img src="./assets/icon.png" alt="MA" style="width:58px;height:58px;border-radius:14px;margin:0 auto;" />
+          <h3>طلب اتصال وارد</h3>
+          <p class="hint" style="font-size:13.5px;color:#cbd5e1;">
+            الجهاز <strong class="mono" dir="ltr" id="consentFromId">-</strong> (<span id="consentPlatform">-</span>) يطلب الاتصال بجهازك.<br />
+            هل توافق على <strong>عرض الشاشة والتحكم ونقل البيانات</strong>؟
+          </p>
+          <div style="display:flex;gap:10px;">
+            <button type="button" class="btn-primary-sm" id="btnConsentAccept" style="flex:1;height:44px;background:linear-gradient(135deg,#10b981,#059669);font-size:14px;">✓ قبول ومشاركة الشاشة</button>
+            <button type="button" class="ad-tb-btn danger" id="btnConsentReject" style="height:44px;padding:0 20px;font-size:14px;">✕ رفض</button>
+          </div>
         </div>
       </div>
     </div>
