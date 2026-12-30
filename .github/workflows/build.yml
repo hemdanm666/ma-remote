@@ -1,0 +1,63 @@
+name: Build Windows EXE & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check JS syntax
+        run: npm run check
+
+      - name: Build Windows executables (.exe)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --win --publish never
+
+      - name: List generated build outputs
+        shell: pwsh
+        run: Get-ChildItem -Path dist -Filter *.exe | Select-Object Name, Length
+
+      - name: Upload Windows EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MA-Remote-Windows-EXE
+          path: dist/*.exe
+
+      - name: Publish GitHub Release with direct download links
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: MA Remote v1.0.0 (Windows)
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## تحميل MA Remote لويندوز (64-bit)
+            - **النسخة المثبّتة (Installer):** `MA-Remote-1.0.0-Setup-x64.exe`
+            - **النسخة المحمولة (Portable):** `MA-Remote-1.0.0-Portable-x64.exe`
+
+            ### التشغيل السريع
+            1. شغّل السيرفر الوسيط على جهازك أو سيرفرك: `node server.js`
+            2. افتح تطبيق **MA Remote** على الجهازين وأدخل عنوان السيرفر إذا كان خارج الجهاز المحلي.
+            3. أدخل ID الجهاز البعيد + كلمة المرور (6 أرقام) واضغط **اتصال**.
+          files: |
+            dist/*.exe

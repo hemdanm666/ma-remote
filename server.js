@@ -1,0 +1,508 @@
+'use strict';
+
+const http = require('http');
+const crypto = require('crypto');
+const { Server } = require('socket.io');
+
+const DEFAULT_PORT = Number(process.env.PORT) || 3000;
+const DEFAULT_HOST = process.env.HOST || '0.0.0.0';
+
+// Rate limiting settings against brute-force password guessing
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCKOUT_WINDOW_MS = 60 * 1000;
+
+function normalizeId(rawId) {
+  return String(rawId || '').replace(/\s+/g, '').trim();
+}
+
+function normalizePassword(rawPassword) {
+  return String(rawPassword || '').replace(/\s+/g, '').trim();
+}
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 32).toString('hex');
+}
+
+function verifyPassword(password, salt, expectedHash) {
+  if (!password || !salt || !expectedHash) return false;
+  const computed = crypto.scryptSync(password, salt, 32);
+  const expected = Buffer.from(expectedHash, 'hex');
+  if (computed.length !== expected.length) return false;
+  return crypto.timingSafeEqual(computed, expected);
+}
+
+function createSignalingServer(options = {}) {
+  const port = options.port || DEFAULT_PORT;
+  const host = options.host || DEFAULT_HOST;
+
+  // Map<deviceId, { socketId, passwordHash, salt, locked, activeSessionId, connectedAt }>
+  const devices = new Map();
+  // Map<socketId, deviceId>
+  const socketToDevice = new Map();
+  // Map<sessionId, { sessionId, sessionToken, hostId, hostSocketId, controllerId, controllerSocketId, createdAt }>
+  const sessions = new Map();
+  // Map<key(controllerSocketId:targetId), { count, resetAt }>
+  const failedAttempts = new Map();
+
+  const httpServer = http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (req.url === '/' || req.url === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        status: 'ok',
+        app: 'MA Remote Signaling Server',
+        onlineDevices: devices.size,
+        activeSessions: sessions.size,
+        timestamp: new Date().toISOString()
+      }));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ error: 'Not Found' }));
+  });
+
+  const io = new Server(httpServer, {
+    cors: {
+      origin: '*',
+      methods: ['GET', 'POST']
+    },
+    // Allow binary file chunk relay fallback up to 2 MB per packet
+    maxHttpBufferSize: 2 * 1024 * 1024,
+    pingInterval: 10000,
+    pingTimeout: 20000
+  });
+
+  function checkRateLimit(socketId, targetId) {
+    const key = `${socketId}:${targetId}`;
+    const entry = failedAttempts.get(key);
+    if (!entry) return { allowed: true };
+    if (Date.now() > entry.resetAt) {
+      failedAttempts.delete(key);
+      return { allowed: true };
+    }
+    if (entry.count >= MAX_FAILED_ATTEMPTS) {
+      const remainingSec = Math.ceil((entry.resetAt - Date.now()) / 1000);
+      return { allowed: false, remainingSec };
+    }
+    return { allowed: true };
+  }
+
+  function recordFailedAttempt(socketId, targetId) {
+    const key = `${socketId}:${targetId}`;
+    const now = Date.now();
+    const entry = failedAttempts.get(key);
+    if (!entry || now > entry.resetAt) {
+      failedAttempts.set(key, { count: 1, resetAt: now + LOCKOUT_WINDOW_MS });
+      return 1;
+    }
+    entry.count += 1;
+    return entry.count;
+  }
+
+  function clearFailedAttempts(socketId, targetId) {
+    failedAttempts.delete(`${socketId}:${targetId}`);
+  }
+
+  function getAuthorizedSession(sessionId, sessionToken, socketId) {
+    if (!sessionId || !sessionToken) return null;
+    const session = sessions.get(sessionId);
+    if (!session) return null;
+    if (session.sessionToken !== sessionToken) return null;
+    if (session.hostSocketId !== socketId && session.controllerSocketId !== socketId) {
+      return null;
+    }
+    return session;
+  }
+
+  function cleanupSession(sessionId, initiatorSocketId, reason) {
+    const session = sessions.get(sessionId);
+    if (!session) return;
+    sessions.delete(sessionId);
+
+    const hostDevice = devices.get(session.hostId);
+    if (hostDevice && hostDevice.activeSessionId === sessionId) {
+      hostDevice.activeSessionId = null;
+    }
+    const controllerDevice = devices.get(session.controllerId);
+    if (controllerDevice && controllerDevice.activeSessionId === sessionId) {
+      controllerDevice.activeSessionId = null;
+    }
+
+    const peerSocketId = initiatorSocketId === session.hostSocketId
+      ? session.controllerSocketId
+      : session.hostSocketId;
+
+    if (peerSocketId) {
+      io.to(peerSocketId).emit('session-ended', {
+        sessionId,
+        reason: reason || 'peer-ended'
+      });
+    }
+  }
+
+  io.on('connection', (socket) => {
+    socket.on('register-device', (payload = {}, ack) => {
+      const deviceId = normalizeId(payload.deviceId);
+      const password = normalizePassword(payload.password);
+
+      if (!/^[A-Za-z0-9]{6,12}$/.test(deviceId)) {
+        const err = { ok: false, error: 'صيغة معرّف الجهاز غير صالحة.' };
+        socket.emit('register-error', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      if (!/^\d{6}$/.test(password)) {
+        const err = { ok: false, error: 'يجب أن تتكون كلمة المرور من 6 أرقام.' };
+        socket.emit('register-error', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      // Disconnect stale mapping for same socket
+      const previousId = socketToDevice.get(socket.id);
+      if (previousId && previousId !== deviceId) {
+        devices.delete(previousId);
+      }
+
+      const existing = devices.get(deviceId);
+      if (existing && existing.socketId !== socket.id && io.sockets.sockets.has(existing.socketId)) {
+        const err = { ok: false, error: 'معرّف الجهاز مستخدم حالياً من جلسة أخرى.' };
+        socket.emit('register-error', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = hashPassword(password, salt);
+
+      devices.set(deviceId, {
+        socketId: socket.id,
+        passwordHash,
+        salt,
+        locked: false,
+        activeSessionId: null,
+        connectedAt: Date.now()
+      });
+      socketToDevice.set(socket.id, deviceId);
+
+      const okRes = { ok: true, deviceId, onlineDevices: devices.size };
+      socket.emit('device-registered', okRes);
+      if (typeof ack === 'function') ack(okRes);
+    });
+
+    socket.on('update-password', (payload = {}, ack) => {
+      const deviceId = socketToDevice.get(socket.id);
+      const device = deviceId ? devices.get(deviceId) : null;
+      const password = normalizePassword(payload.password);
+
+      if (!device) {
+        const err = { ok: false, error: 'الجهاز غير مسجل بعد.' };
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      if (!/^\d{6}$/.test(password)) {
+        const err = { ok: false, error: 'يجب أن تتكون كلمة المرور من 6 أرقام.' };
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      device.salt = salt;
+      device.passwordHash = hashPassword(password, salt);
+
+      const okRes = { ok: true };
+      if (typeof ack === 'function') ack(okRes);
+    });
+
+    // Strict Handshake + Password Verification before WebRTC signaling or nut.js control
+    socket.on('connect-request', (payload = {}, ack) => {
+      const controllerId = socketToDevice.get(socket.id);
+      const targetId = normalizeId(payload.targetId);
+      const password = normalizePassword(payload.password);
+
+      if (!controllerId || !devices.has(controllerId)) {
+        const err = { ok: false, code: 'NOT_REGISTERED', message: 'جهازك غير مسجل على السيرفر بعد.' };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      if (!targetId || !/^[A-Za-z0-9]{6,12}$/.test(targetId)) {
+        const err = { ok: false, code: 'INVALID_ID', message: 'يرجى إدخال معرّف جهاز بعيد صحيح.' };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      if (targetId === controllerId) {
+        const err = { ok: false, code: 'SELF_CONNECT', message: 'لا يمكنك الاتصال بنفس جهازك.' };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      if (!/^\d{6}$/.test(password)) {
+        const err = { ok: false, code: 'INVALID_PASSWORD_FORMAT', message: 'كلمة المرور يجب أن تتكون من 6 أرقام.' };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      const rate = checkRateLimit(socket.id, targetId);
+      if (!rate.allowed) {
+        const err = {
+          ok: false,
+          code: 'RATE_LIMITED',
+          message: `تم حظر المحاولات مؤقتاً لكثرة الأخطاء. أعد المحاولة بعد ${rate.remainingSec} ثانية.`
+        };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      const targetDevice = devices.get(targetId);
+      if (!targetDevice || !io.sockets.sockets.has(targetDevice.socketId)) {
+        const err = { ok: false, code: 'OFFLINE', message: 'الجهاز البعيد غير متصل بالسيرفر حالياً.' };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      if (targetDevice.activeSessionId) {
+        const err = { ok: false, code: 'BUSY', message: 'الجهاز البعيد في جلسة تحكم نشطة حالياً.' };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      const controllerDevice = devices.get(controllerId);
+      if (controllerDevice.activeSessionId) {
+        const err = { ok: false, code: 'ALREADY_IN_SESSION', message: 'أنت بالفعل داخل جلسة نشطة.' };
+        socket.emit('auth-failed', err);
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      const matched = verifyPassword(password, targetDevice.salt, targetDevice.passwordHash);
+      if (!matched) {
+        const count = recordFailedAttempt(socket.id, targetId);
+        const remaining = Math.max(0, MAX_FAILED_ATTEMPTS - count);
+        const err = {
+          ok: false,
+          code: 'WRONG_PASSWORD',
+          message: remaining > 0
+            ? `كلمة المرور غير مطابقة! تم رفض الاتصال تلقائياً. (${remaining} محاولات متبقية)`
+            : 'كلمة المرور غير مطابقة! تم تفعيل الحظر المؤقت لمدة دقيقة.'
+        };
+        socket.emit('auth-failed', err);
+        io.to(targetDevice.socketId).emit('security-alert', {
+          fromId: controllerId,
+          attempts: count,
+          message: `تم رفض محاولة اتصال فاشلة من الجهاز ${controllerId} (كلمة مرور خاطئة).`
+        });
+        if (typeof ack === 'function') ack(err);
+        return;
+      }
+
+      // Authorized! Create cryptographically strong session token
+      clearFailedAttempts(socket.id, targetId);
+      const sessionId = crypto.randomUUID();
+      const sessionToken = crypto.randomBytes(24).toString('hex');
+
+      const session = {
+        sessionId,
+        sessionToken,
+        hostId: targetId,
+        hostSocketId: targetDevice.socketId,
+        controllerId,
+        controllerSocketId: socket.id,
+        createdAt: Date.now()
+      };
+
+      sessions.set(sessionId, session);
+      targetDevice.activeSessionId = sessionId;
+      controllerDevice.activeSessionId = sessionId;
+
+      io.to(targetDevice.socketId).emit('incoming-session', {
+        sessionId,
+        sessionToken,
+        fromId: controllerId
+      });
+
+      const okRes = {
+        ok: true,
+        sessionId,
+        sessionToken,
+        targetId
+      };
+      socket.emit('auth-success', okRes);
+      if (typeof ack === 'function') ack(okRes);
+    });
+
+    // WebRTC Signaling (strictly gated by authorized session token)
+    socket.on('webrtc-offer', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session) return;
+      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+      io.to(peerSocketId).emit('webrtc-offer', {
+        sessionId: session.sessionId,
+        sdp: payload.sdp
+      });
+    });
+
+    socket.on('webrtc-answer', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session) return;
+      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+      io.to(peerSocketId).emit('webrtc-answer', {
+        sessionId: session.sessionId,
+        sdp: payload.sdp
+      });
+    });
+
+    socket.on('ice-candidate', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session) return;
+      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+      io.to(peerSocketId).emit('ice-candidate', {
+        sessionId: session.sessionId,
+        candidate: payload.candidate
+      });
+    });
+
+    // Low-latency Socket.io fallback for control commands (strictly authorized)
+    socket.on('control-event', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session || socket.id !== session.controllerSocketId) return;
+      const hostDevice = devices.get(session.hostId);
+      if (!hostDevice || hostDevice.locked) return;
+      io.to(session.hostSocketId).emit('control-event', {
+        sessionId: session.sessionId,
+        sessionToken: session.sessionToken,
+        event: payload.event
+      });
+    });
+
+    socket.on('control-lock-status', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session) return;
+      const locked = Boolean(payload.locked);
+      if (socket.id === session.hostSocketId) {
+        const hostDevice = devices.get(session.hostId);
+        if (hostDevice) hostDevice.locked = locked;
+      }
+      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+      io.to(peerSocketId).emit('control-lock-status', {
+        sessionId: session.sessionId,
+        locked,
+        byHost: socket.id === session.hostSocketId
+      });
+    });
+
+    // Socket.io fallback for file transfer when WebRTC DataChannel is unavailable
+    for (const evt of ['file-relay-meta', 'file-relay-chunk', 'file-relay-complete', 'file-relay-cancel']) {
+      socket.on(evt, (payload = {}) => {
+        const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+        if (!session) return;
+        const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+        const forward = { ...payload };
+        delete forward.sessionToken;
+        io.to(peerSocketId).emit(evt, forward);
+      });
+    }
+
+    // RTT ping fallback
+    socket.on('session-ping', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session) return;
+      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+      io.to(peerSocketId).emit('session-ping', {
+        sessionId: session.sessionId,
+        ts: payload.ts
+      });
+    });
+
+    socket.on('session-pong', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session) return;
+      const peerSocketId = socket.id === session.hostSocketId ? session.controllerSocketId : session.hostSocketId;
+      io.to(peerSocketId).emit('session-pong', {
+        sessionId: session.sessionId,
+        ts: payload.ts
+      });
+    });
+
+    socket.on('end-session', (payload = {}) => {
+      const session = getAuthorizedSession(payload.sessionId, payload.sessionToken, socket.id);
+      if (!session) return;
+      cleanupSession(session.sessionId, socket.id, payload.reason || 'ended-by-peer');
+    });
+
+    socket.on('disconnect', () => {
+      const deviceId = socketToDevice.get(socket.id);
+      socketToDevice.delete(socket.id);
+
+      if (deviceId) {
+        const device = devices.get(deviceId);
+        if (device && device.activeSessionId) {
+          cleanupSession(device.activeSessionId, socket.id, 'peer-disconnected');
+        }
+        if (device && device.socketId === socket.id) {
+          devices.delete(deviceId);
+        }
+      }
+
+      // Clean any rate limit entries owned by this socket
+      for (const key of failedAttempts.keys()) {
+        if (key.startsWith(`${socket.id}:`)) {
+          failedAttempts.delete(key);
+        }
+      }
+    });
+  });
+
+  function start() {
+    return new Promise((resolve, reject) => {
+      const onError = (err) => {
+        httpServer.removeListener('listening', onListening);
+        reject(err);
+      };
+      const onListening = () => {
+        httpServer.removeListener('error', onError);
+        const addr = httpServer.address();
+        resolve({ port: addr.port, host: addr.address });
+      };
+      httpServer.once('error', onError);
+      httpServer.once('listening', onListening);
+      httpServer.listen(port, host);
+    });
+  }
+
+  function stop() {
+    return new Promise((resolve) => {
+      io.close(() => {
+        httpServer.close(() => resolve());
+      });
+    });
+  }
+
+  return { httpServer, io, start, stop };
+}
+
+if (require.main === module) {
+  const server = createSignalingServer({ port: DEFAULT_PORT, host: DEFAULT_HOST });
+  server.start().then(({ port, host }) => {
+    console.log(`==============================================`);
+    console.log(`  MA Remote Signaling Server is running`);
+    console.log(`  Address : http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+    console.log(`  Health  : http://localhost:${port}/health`);
+    console.log(`==============================================`);
+  }).catch((err) => {
+    console.error('Failed to start MA Remote server:', err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { createSignalingServer };
