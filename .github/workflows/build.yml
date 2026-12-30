@@ -3,6 +3,10 @@ name: Build Windows EXE & Release
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'docs/**'
+      - 'downloads/**'
+      - 'README.md'
     tags: [ 'v*' ]
   workflow_dispatch:
 

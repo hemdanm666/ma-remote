@@ -63,5 +63,5 @@ npx electron-builder --win
 ```
 
 ## روابط التحميل المباشرة (Windows 64-bit)
-- **المثبّت (NSIS Installer):** `https://github.com/hemdanm666/ma-remote/releases/download/v1.0.0/MA-Remote-1.0.0-Setup-x64.exe`
-- **النسخة المحمولة (Portable):** `https://github.com/hemdanm666/ma-remote/releases/download/v1.0.0/MA-Remote-1.0.0-Portable-x64.exe`
+- **المثبّت (NSIS Installer - 89 MB):** https://github.com/hemdanm666/ma-remote/raw/main/downloads/MA-Remote-1.0.0-Setup-x64.exe
+- **النسخة المحمولة (Portable - 80 MB):** https://github.com/hemdanm666/ma-remote/raw/main/downloads/MA-Remote-1.0.0-Portable-x64.exe
